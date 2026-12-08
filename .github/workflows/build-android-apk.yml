@@ -1,0 +1,83 @@
+name: Build MindVerse Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build MindVerse web bundle
+        run: npm run build
+
+      - name: Install Capacitor Android tooling
+        run: npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+
+      - name: Initialize and sync Android project
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configure AndroidManifest for 3D WebGL & network assets
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            if (!xml.includes("android.permission.INTERNET")) {
+              xml = xml.replace("<application", "    <uses-permission android:name=\"android.permission.INTERNET\" />\n\n    <application");
+            }
+            if (!xml.includes("android:hardwareAccelerated")) {
+              xml = xml.replace("<application", "<application\n        android:hardwareAccelerated=\"true\"");
+            }
+            if (!xml.includes("android:usesCleartextTraffic")) {
+              xml = xml.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\"");
+            }
+            fs.writeFileSync(p, xml, "utf8");
+          '
+
+      - name: Assemble Android Debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare downloadable APK file
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk MindVerse-AmmoniumCarbonicum.apk
+          ls -lh MindVerse-AmmoniumCarbonicum.apk
+
+      - name: Upload MindVerse APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MindVerse-Android-APK
+          path: MindVerse-AmmoniumCarbonicum.apk
+          retention-days: 30

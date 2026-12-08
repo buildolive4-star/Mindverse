@@ -1,0 +1,12 @@
+{
+  "appId": "com.mindverse.materiamedica",
+  "appName": "MindVerse",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#03091D"
+  }
+}
