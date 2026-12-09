@@ -82,7 +82,7 @@ export class GameEngine {
   // Cinematic 3D Village Arrival Intro camera sweep
   private introActive = true;
   private introElapsed = 0;
-  private readonly introDuration = 3.8;
+  private readonly introDuration = 2.6;
 
   // Game progress mirror
   private completedTaskIds = new Set<number>();
@@ -146,7 +146,7 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.86;
+    this.renderer.toneMappingExposure = 1.0;
     this.applyQualityToRenderer();
     this.renderer.setSize(cw, ch);
 
@@ -156,55 +156,49 @@ export class GameEngine {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
 
-    // Scene & Natural Warm-Daylight Atmospheric Depth (crisp textures with zero washed-out haze)
+    // Scene & Crisp Daylight Horizon Mist (seamless open sky fade with zero ugly outer hills)
     this.scene = new THREE.Scene();
-    const skyColor = new THREE.Color(0xe5b96f);
+    const skyColor = new THREE.Color(0xd2e9fb);
     this.scene.background = skyColor;
-    this.scene.fog = new THREE.Fog(0xe4c48b, 124, 285);
+    this.scene.fog = new THREE.Fog(0xcde5fa, 138, 330);
 
     this.envTex = createStudioEnvironment(this.renderer, this.scene);
-    this.scene.environmentIntensity = 0.42;
+    this.scene.environmentIntensity = 0.54;
 
-    // Camera (wider vertical FOV in portrait so village & hero frame naturally, far=520 for skyDome)
+    // Camera (wider vertical FOV in portrait so village & hero frame naturally)
     const aspect = cw / ch;
-    this.baseFov = aspect < 1 ? 65 : 55;
+    this.baseFov = aspect < 1 ? 64 : 54;
     this.currentFov = this.baseFov;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.25, 520);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.25, 620);
 
-    // Balanced Natural PBR Daylight Rig (rich surface contrast, deep textures, zero blown-out white glare)
-    const ambient = new THREE.AmbientLight(0xfff4e2, 0.28);
+    // High-Contrast Natural Daylight PBR Rig (deep crisp shadows, rich textures, zero flat haze)
+    const ambient = new THREE.AmbientLight(0xf6f9ff, 0.18);
     this.scene.add(ambient);
 
-    const hemi = new THREE.HemisphereLight(0x9ad0ff, 0x4b6e35, 0.64);
+    const hemi = new THREE.HemisphereLight(0xb8e0ff, 0x4d6b3c, 0.72);
     this.scene.add(hemi);
 
-    // Primary Golden-Hour Sun (South-East, casts soft grounded shadows following Aryaveer)
-    this.sunLight = new THREE.DirectionalLight(0xfff0d0, 1.54);
+    // Primary Crisp Sun (casts high-density soft shadows around Aryaveer & nearby village buildings)
+    this.sunLight = new THREE.DirectionalLight(0xfff6e5, 2.02);
     this.sunLight.position.set(32, 46, 26);
     this.sunLight.castShadow = !this.isSoftwareGl && this.quality !== 'low';
-    const shadowSize = isMobile
-      ? this.quality === 'high'
-        ? 1024
-        : 1024
-      : this.quality === 'high'
-        ? 2048
-        : 1024;
+    const shadowSize = this.quality === 'high' ? 2048 : isMobile ? 1024 : 2048;
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 110;
-    const d = isMobile ? 18 : 24;
+    const d = isMobile ? 20 : 26;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.02;
-    this.sunLight.shadow.radius = 2.4;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.radius = 2.0;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Gentle Opposite North-West Sky Fill (keeps shadows readable without flattening texture relief)
-    const fillNW = new THREE.DirectionalLight(0xcfe6ff, 0.44);
+    // Subtle Cool North-West Sky Fill (keeps shaded house faces textured & detailed without going black)
+    const fillNW = new THREE.DirectionalLight(0xc2e2ff, 0.4);
     fillNW.position.set(-34, 32, -30);
     this.scene.add(fillNW);
 
@@ -302,9 +296,9 @@ export class GameEngine {
           ? 1.75
           : 2.0
       : this.quality === 'low'
-        ? 1.25
+        ? 1.35
         : this.quality === 'medium'
-          ? 1.75
+          ? 1.85
           : 2.0;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, dprCap));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.quality !== 'low';
@@ -353,6 +347,34 @@ export class GameEngine {
     // Allow full -0.62 upward sky gaze up to +0.94 downward tactical overview
     this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + dy * 0.0046, -0.62, 0.94);
     this.manualOrbitGrace = 2.0; // 2-second grace delay before gentle auto-follow resumes
+  }
+
+  public zoomCamera(delta: number): void {
+    this.cameraDist = THREE.MathUtils.clamp(this.cameraDist + delta, 4.2, 11.5);
+  }
+
+  public teleportTo(x: number, z: number): void {
+    const safeX = THREE.MathUtils.clamp(x, -126, 126);
+    const safeZ = THREE.MathUtils.clamp(z, this.missionComplete ? -128 : -118, 126);
+    const gy = groundHeightAt(safeX, safeZ);
+    this.hero.position.set(safeX, gy, safeZ);
+    this.hero.group.position.copy(this.hero.position);
+    this.hero.velocity.set(0, 0, 0);
+    this.hero.isGrounded = true;
+    this.introActive = false;
+
+    const horizDist = Math.cos(this.cameraPitch) * this.cameraDist;
+    const camY = gy + 1.35 + Math.sin(this.cameraPitch) * this.cameraDist + 1.15;
+    this.smoothLookAt.set(safeX, gy + 1.35, safeZ);
+    this.smoothCamPos.set(
+      safeX + Math.sin(this.cameraYaw) * horizDist,
+      camY,
+      safeZ + Math.cos(this.cameraYaw) * horizDist
+    );
+    this.camera.position.copy(this.smoothCamPos);
+    this.camera.lookAt(this.smoothLookAt);
+    this.audio.playInteract();
+    this.emitHudSnapshot();
   }
 
   public triggerInteract(): void {
@@ -731,8 +753,8 @@ export class GameEngine {
         _desiredCamPos.z += -pushLx * sinR + pushLz * cosR;
       }
     }
-    _desiredCamPos.x = THREE.MathUtils.clamp(_desiredCamPos.x, -69.5, 69.5);
-    _desiredCamPos.z = THREE.MathUtils.clamp(_desiredCamPos.z, -74.0, 69.5);
+    _desiredCamPos.x = THREE.MathUtils.clamp(_desiredCamPos.x, -131.5, 131.5);
+    _desiredCamPos.z = THREE.MathUtils.clamp(_desiredCamPos.z, -131.5, 131.5);
 
     // Keep camera safely above ground
     const camFloor = groundHeightAt(_desiredCamPos.x, _desiredCamPos.z) + 0.58;
@@ -752,6 +774,7 @@ export class GameEngine {
     this.world.particleUniforms.uTime.value = this.elapsed;
     this.world.waterUniforms.uTime.value = this.elapsed;
     this.world.grassUniforms.uTime.value = this.elapsed;
+    this.world.villageAtmosphere.update(this.elapsed, dt);
 
     // Central Crystal Relic levitation & rotation
     this.world.relicCore.rotation.y += dt * 0.9;
@@ -1017,7 +1040,7 @@ export class GameEngine {
       4.2
     );
 
-    const dGate = Math.hypot(px - 0, pz + 67);
+    const dGate = Math.hypot(px - 0, pz + 124);
     consider(
       {
         type: 'gate',
@@ -1025,7 +1048,7 @@ export class GameEngine {
         label: this.missionComplete ? 'Enter Zone 02 Mystery Forest' : 'Inspect Sealed Forest Gate',
         distance: dGate,
       },
-      4.5
+      5.2
     );
 
     const prevKey = this.currentTarget ? `${this.currentTarget.type}:${this.currentTarget.id}` : '';
@@ -1042,7 +1065,7 @@ export class GameEngine {
     if (!this.completedTaskIds.has(3)) return { name: 'Rishi Vedant', x: -23, z: -10 };
     if (!this.completedTaskIds.has(4)) return { name: 'Knowledge Scroll', x: 21, z: -20 };
     if (!this.completedTaskIds.has(5)) return { name: 'Temple Bell', x: 0, z: -40.8 };
-    return { name: 'Forest Gate (Open)', x: 0, z: -67 };
+    return { name: 'Forest Gate (Open)', x: 0, z: -124 };
   }
 
   private emitHudSnapshot(): void {

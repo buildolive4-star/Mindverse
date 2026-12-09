@@ -24,44 +24,66 @@ export function createStudioEnvironment(renderer: THREE.WebGLRenderer, scene: TH
 }
 
 /**
- * Deterministic terrain height function for the 150m x 150m Ancient Village
- * plus surrounding hills out to ±145m so there is never an empty void.
+ * Deterministic terrain height function for the massive 280m x 280m Ancient Village
+ * (±135m walled kingdom) plus surrounding scenic foothills out to ±190m.
  */
 export function groundHeightAt(x: number, z: number): number {
-  // Sacred Water Pond (Kund) basin beside Ancient Temple
-  const dxPond = x + 13;
-  const dzPond = z + 44;
-  const distPond = Math.hypot(dxPond, dzPond);
+  // Sacred Water Pond (Kund) basin beside Ancient Temple (-13, -44)
+  const distPond = Math.hypot(x + 13, z + 44);
   if (distPond < 7.2) {
     const t = 1 - distPond / 7.2;
     return -0.7 * t * t;
   }
 
-  // Keep roads, central square, and landmark compounds crisp and flat
-  const onNSRoad = Math.abs(x) < 4.5 && z > -70 && z < 65;
-  const onEWRoad = Math.abs(z) < 4.5 && Math.abs(x) < 46;
-  const inSquare = Math.hypot(x, z) < 13;
+  // Second Scenic Pond: East Sanctuary Mirror Pond (28, -82)
+  const distEastPond = Math.hypot(x - 28, z + 82);
+  if (distEastPond < 7.9) {
+    const t = 1 - distEastPond / 7.9;
+    return -0.72 * t * t;
+  }
+
+  // Keep main avenues, outer ring boulevard, squares, and district compounds crisp & flat
+  const onNSRoad = Math.abs(x) < 5.2 && z > -130 && z < 124;
+  const onEWRoad = Math.abs(z) < 5.0 && Math.abs(x) < 122;
+  const onRingX = Math.abs(Math.abs(x) - 78) < 4.4 && Math.abs(z) < 84;
+  const onRingZ = Math.abs(Math.abs(z) - 78) < 4.4 && Math.abs(x) < 84;
+  const inSquare = Math.hypot(x, z) < 13.5;
   const inAshram = Math.hypot(x + 28, z + 14) < 12;
   const inMarket = Math.hypot(x - 30, z - 8) < 12;
-  const inKnowledge = Math.hypot(x - 24, z + 24) < 10;
-  const inTemple = Math.hypot(x, z + 44) < 12;
+  const inKnowledge = Math.hypot(x - 24, z + 24) < 10.5;
+  const inTemple = Math.hypot(x, z + 44) < 12.5;
+  const inSouthPlaza = Math.hypot(x, z - 78) < 12.5;
+  const inWestPavilion = Math.hypot(x + 86, z) < 11.5;
+  const inEastBazaar = Math.hypot(x - 86, z) < 13.5;
 
-  if (onNSRoad || onEWRoad || inSquare || inAshram || inMarket || inKnowledge || inTemple) {
+  if (
+    onNSRoad ||
+    onEWRoad ||
+    onRingX ||
+    onRingZ ||
+    inSquare ||
+    inAshram ||
+    inMarket ||
+    inKnowledge ||
+    inTemple ||
+    inSouthPlaza ||
+    inWestPavilion ||
+    inEastBazaar
+  ) {
     return 0;
   }
 
-  // Outer perimeter hills beyond the 150m x 150m village wall
-  const edgeDist = Math.max(Math.abs(x) - 73, Math.abs(z) - 73, 0);
+  // Smooth, open meadow horizon outside the ±135m village wall (no artificial bumpy hills/mountains)
+  const edgeDist = Math.max(Math.abs(x) - 136, Math.abs(z) - 136, 0);
   if (edgeDist > 0) {
-    const hill =
-      Math.min(edgeDist * 0.24, 13) +
-      Math.sin(x * 0.08) * Math.cos(z * 0.08) * 1.6 +
-      Math.sin(x * 0.18 + z * 0.14) * 0.7;
-    return Math.max(0, hill);
+    return Math.sin(x * 0.045) * Math.cos(z * 0.045) * 0.16;
   }
 
-  // Gentle meadow micro-undulation inside village lawns
-  return Math.sin(x * 0.14) * Math.cos(z * 0.16) * 0.16 + Math.sin(x * 0.07 - z * 0.09) * 0.1;
+  // Gentle meadow micro-undulation inside village lawns (staying flat near roads & walls)
+  const wallFade = Math.min(1, Math.min(135 - Math.abs(x), 135 - Math.abs(z)) / 10);
+  const meadow =
+    Math.sin(x * 0.11) * Math.cos(z * 0.13) * 0.11 + Math.sin(x * 0.055 - z * 0.075) * 0.06;
+  return meadow * Math.max(0, wallFade);
 }
 
 function createMicroGlassRoughnessTexture(): THREE.CanvasTexture {
@@ -184,42 +206,42 @@ function createMeadowDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  // Deep natural olive-emerald grass base (never neon or washed out)
-  ctx.fillStyle = '#3f6e27';
+  // Rich sunlit meadow base (balanced mid-tone so biome shader blends cleanly without muddy or neon spots)
+  ctx.fillStyle = '#5c8a3c';
   ctx.fillRect(0, 0, size, size);
 
   // Layered organic soil, moss, and clover patches
-  for (let i = 0; i < 560; i++) {
+  for (let i = 0; i < 620; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const r = 6 + Math.random() * 22;
+    const r = 6 + Math.random() * 20;
     ctx.fillStyle =
       i % 4 === 0
-        ? 'rgba(46, 86, 26, 0.28)'
+        ? 'rgba(66, 108, 42, 0.28)'
         : i % 4 === 1
-          ? 'rgba(84, 124, 42, 0.22)'
+          ? 'rgba(110, 148, 66, 0.24)'
           : i % 4 === 2
-            ? 'rgba(94, 72, 38, 0.16)'
-            : 'rgba(62, 108, 34, 0.2)';
+            ? 'rgba(104, 86, 52, 0.16)'
+            : 'rgba(78, 124, 48, 0.22)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Crisp micro grass blades & dappled sunlit tips
-  for (let i = 0; i < 5200; i++) {
+  for (let i = 0; i < 6400; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const len = 2.5 + Math.random() * 5.5;
-    const dx = (Math.random() - 0.5) * 2.6;
+    const len = 2.6 + Math.random() * 5.8;
+    const dx = (Math.random() - 0.5) * 2.5;
     ctx.strokeStyle =
       i % 4 === 0
-        ? 'rgba(126, 166, 62, 0.42)'
+        ? 'rgba(148, 184, 88, 0.45)'
         : i % 4 === 1
-          ? 'rgba(30, 64, 18, 0.5)'
+          ? 'rgba(42, 76, 28, 0.52)'
           : i % 4 === 2
-            ? 'rgba(66, 112, 34, 0.4)'
-            : 'rgba(102, 142, 48, 0.34)';
+            ? 'rgba(84, 132, 50, 0.42)'
+            : 'rgba(122, 158, 72, 0.36)';
     ctx.lineWidth = 1.05;
     ctx.beginPath();
     ctx.moveTo(x, y);
@@ -228,12 +250,12 @@ function createMeadowDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
   }
 
   // Subtle wildflower meadow flecks
-  for (let i = 0; i < 55; i++) {
+  for (let i = 0; i < 65; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(238, 224, 178, 0.46)' : 'rgba(224, 176, 68, 0.44)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(244, 234, 198, 0.48)' : 'rgba(234, 192, 86, 0.42)';
     ctx.beginPath();
-    ctx.arc(x, y, 1.3 + Math.random() * 1.0, 0, Math.PI * 2);
+    ctx.arc(x, y, 1.2 + Math.random() * 0.9, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -241,7 +263,7 @@ function createMeadowDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(44, 44);
+  tex.repeat.set(72, 72);
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
@@ -253,34 +275,36 @@ function createMeadowDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
  */
 export function createTerrainMaterial(maxAnisotropy: number): THREE.MeshStandardMaterial {
   const detailMap = createMeadowDetailTexture(maxAnisotropy);
-  const normalMap = createMicroNormalTexture(0.65);
-  normalMap.repeat.set(48, 48);
+  const normalMap = createMicroNormalTexture(0.75);
+  normalMap.repeat.set(76, 76);
   normalMap.anisotropy = maxAnisotropy;
 
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: detailMap,
-    roughness: 0.9,
+    roughness: 0.92,
     metalness: 0.0,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.24,
     normalMap,
-    normalScale: new THREE.Vector2(0.42, 0.42),
+    normalScale: new THREE.Vector2(0.54, 0.54),
   });
 
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
-      'varying vec3 vTerrainWorldPos;\n' +
+      'varying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\n' +
       shader.vertexShader.replace(
         '#include <worldpos_vertex>',
         `
         #include <worldpos_vertex>
         vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
         `
       );
 
     shader.fragmentShader =
       `
       varying vec3 vTerrainWorldPos;
+      varying vec3 vTerrainWorldNormal;
       float hash21(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
         p += dot(p, p + 45.32);
@@ -302,42 +326,60 @@ export function createTerrainMaterial(maxAnisotropy: number): THREE.MeshStandard
         `
         #include <color_fragment>
         vec2 wp = vTerrainWorldPos.xz;
-        float n1 = vnoise(wp * 0.055);
-        float n2 = vnoise(wp * 0.24);
+        float n1 = vnoise(wp * 0.048);
+        float n2 = vnoise(wp * 0.22);
         float n3 = vnoise(wp * 1.15);
+        float nDetail = vnoise(wp * 3.1);
 
-        // Natural sunlit grass tones (rich warm olive-emerald, never neon flat green)
-        vec3 deepMeadow = vec3(0.42, 0.62, 0.28);
-        vec3 sunlitGrass = vec3(0.76, 0.92, 0.44);
-        vec3 warmSoil = vec3(0.86, 0.62, 0.36);
-        vec3 stoneRim = vec3(0.76, 0.68, 0.56);
+        // Natural daylight meadow palette (rich lush green, warm sunlit clearing, packed earth trails)
+        vec3 deepMeadow = vec3(0.58, 0.72, 0.44);
+        vec3 sunlitGrass = vec3(0.86, 0.94, 0.66);
+        vec3 goldenClover = vec3(0.92, 0.90, 0.62);
+        vec3 warmSoil = vec3(0.82, 0.66, 0.46);
+        vec3 stoneRim = vec3(0.76, 0.70, 0.60);
 
-        vec3 biomeTint = mix(deepMeadow, sunlitGrass, smoothstep(0.24, 0.78, n1 * 0.65 + n2 * 0.35));
-        biomeTint *= (0.9 + n3 * 0.18);
+        vec3 biomeTint = mix(deepMeadow, sunlitGrass, smoothstep(0.24, 0.78, n1 * 0.64 + n2 * 0.36));
+        biomeTint = mix(biomeTint, goldenClover, smoothstep(0.70, 0.92, n1 * n2 * 1.4) * 0.28);
+        biomeTint *= (0.90 + n3 * 0.14 + nDetail * 0.05);
 
-        // Soil trail masks around compound landmarks and pond bank
+        // Subtle warm earthen shoulder along grand cobblestone avenues for natural blending
+        float roadEdgeNS = (1.0 - smoothstep(3.4, 5.4, abs(wp.x))) * step(-126.0, wp.y) * step(wp.y, 120.0);
+        float roadEdgeEW = (1.0 - smoothstep(3.1, 5.1, abs(wp.y))) * step(-118.0, wp.x) * step(wp.x, 118.0);
+        float ringEdgeX = (1.0 - smoothstep(2.4, 4.2, abs(abs(wp.x) - 78.0))) * step(-82.0, wp.y) * step(wp.y, 82.0);
+        float ringEdgeZ = (1.0 - smoothstep(2.4, 4.2, abs(abs(wp.y) - 78.0))) * step(-82.0, wp.x) * step(wp.x, 82.0);
+        float roadBlend = clamp(max(max(roadEdgeNS, roadEdgeEW), max(ringEdgeX, ringEdgeZ)) * 0.34, 0.0, 0.34);
+
+        // Soil trail masks around compound landmarks and pond banks
         float ashramDist = length(wp - vec2(-28.0, -14.0));
         float knowledgeDist = length(wp - vec2(24.0, -24.0));
+        float marketDist = length(wp - vec2(30.0, 8.0));
         float pondDist = length(wp - vec2(-13.0, -44.0));
+        float eastPondDist = length(wp - vec2(28.0, -82.0));
 
         float trailMask = clamp(
-          (1.0 - smoothstep(4.5, 11.5, ashramDist)) * 0.55 +
-          (1.0 - smoothstep(4.5, 10.5, knowledgeDist)) * 0.48,
+          (1.0 - smoothstep(4.5, 11.5, ashramDist)) * 0.48 +
+          (1.0 - smoothstep(4.5, 10.5, knowledgeDist)) * 0.42 +
+          (1.0 - smoothstep(3.8, 9.5, marketDist)) * 0.44 +
+          roadBlend,
           0.0,
-          0.68
+          0.62
         );
 
-        vec3 col = mix(biomeTint, warmSoil * (0.9 + n3 * 0.16), trailMask);
+        vec3 col = mix(biomeTint, warmSoil * (0.88 + n3 * 0.16), trailMask);
 
-        // Wet stone / sandy bank around Sacred Kund
-        float bankMask = (1.0 - smoothstep(5.4, 9.0, pondDist));
-        col = mix(col, stoneRim, bankMask);
+        // Wet stone / sandy banks around Sacred Kund & East Mirror Pond
+        float bankMask = clamp(
+          (1.0 - smoothstep(5.2, 9.2, pondDist)) + (1.0 - smoothstep(5.8, 9.8, eastPondDist)),
+          0.0,
+          1.0
+        );
+        col = mix(col, stoneRim * (0.86 + n3 * 0.14), bankMask);
 
         diffuseColor.rgb *= col;
         `
       );
   };
-  mat.customProgramCacheKey = () => 'mindverse-terrain-biome-v4';
+  mat.customProgramCacheKey = () => 'mindverse-terrain-biome-v7';
   return mat;
 }
 
@@ -377,16 +419,16 @@ export function createCobblestoneTexture(maxAnisotropy: number): {
       const w = cellW - 7;
       const h = cellH - 7;
 
-      // Rich mid-tone heritage sandstone & warm weathered slate (NEVER blows out white)
-      const base = 122 + Math.floor(Math.random() * 34);
-      const warmShift = Math.floor(Math.random() * 20);
-      const rCol = Math.min(198, base + 28 + warmShift);
-      const gCol = Math.min(176, base + 10 + Math.floor(warmShift * 0.45));
-      const bCol = Math.max(66, base - 26);
+      // Deep rich weathered heritage stone & slate pavers (rich contrast, never blows out pale white)
+      const base = 98 + Math.floor(Math.random() * 34);
+      const warmShift = Math.floor(Math.random() * 18);
+      const rCol = Math.min(168, base + 22 + warmShift);
+      const gCol = Math.min(152, base + 9 + Math.floor(warmShift * 0.45));
+      const bCol = Math.max(54, base - 20);
 
       const grad = ctx.createLinearGradient(x, y, x + w, y + h);
-      grad.addColorStop(0, `rgb(${Math.min(215, rCol + 14)},${Math.min(195, gCol + 12)},${Math.min(155, bCol + 10)})`);
-      grad.addColorStop(1, `rgb(${Math.max(40, rCol - 22)},${Math.max(36, gCol - 20)},${Math.max(30, bCol - 18)})`);
+      grad.addColorStop(0, `rgb(${Math.min(182, rCol + 12)},${Math.min(166, gCol + 10)},${Math.min(138, bCol + 8)})`);
+      grad.addColorStop(1, `rgb(${Math.max(36, rCol - 20)},${Math.max(32, gCol - 18)},${Math.max(26, bCol - 16)})`);
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, 8);
@@ -643,15 +685,100 @@ export function createSacredWaterMaterial(isSoftwareGl: boolean): {
         `
         vec3 viewD = normalize(vViewPosition);
         float fresnel = pow(1.0 - clamp(abs(dot(normalize(normal), viewD)), 0.0, 1.0), 3.0);
-        float caustic = sin(vWaterPos.x * 5.0 + uTime * 2.1) * cos(vWaterPos.z * 5.0 - uTime * 1.7);
-        vec3 skyTint = vec3(0.55, 0.82, 0.98);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * 0.55);
-        gl_FragColor.rgb += vec3(0.08, 0.14, 0.16) * max(0.0, caustic);
+        float rEdge = clamp(length(vWaterPos.xz) / 6.5, 0.0, 1.0);
+        vec3 deepWater = vec3(0.06, 0.30, 0.42);
+        vec3 shallowTurq = vec3(0.18, 0.56, 0.62);
+        gl_FragColor.rgb = mix(deepWater, shallowTurq, smoothstep(0.35, 0.96, rEdge)) * 0.55 + gl_FragColor.rgb * 0.45;
+        float c1 = sin(vWaterPos.x * 4.6 + uTime * 2.0) * cos(vWaterPos.z * 4.6 - uTime * 1.6);
+        float c2 = sin((vWaterPos.x - vWaterPos.z) * 3.4 - uTime * 1.4);
+        float caustic = pow(max(0.0, (c1 + c2) * 0.5), 2.2);
+        float shoreFoam = smoothstep(0.86, 0.99, rEdge) * (0.45 + 0.55 * sin(uTime * 2.4 + vWaterPos.x * 3.0));
+        vec3 skyTint = vec3(0.62, 0.86, 1.0);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * 0.58);
+        gl_FragColor.rgb += vec3(0.16, 0.26, 0.28) * caustic + vec3(0.85, 0.92, 0.95) * shoreFoam * 0.25;
         #include <dithering_fragment>
         `
       );
   };
-  mat.customProgramCacheKey = () => 'sacred-kund-water-v1';
+  mat.customProgramCacheKey = () => 'sacred-kund-water-v2';
 
   return { material: mat, uniforms };
+}
+
+/**
+ * Rich carved heritage teakwood grain texture for Torana beams, wishing well, fences & market stalls.
+ */
+export function createTimberTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#5a341b';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let y = 0; y < size; y += 2) {
+    const wave = Math.sin(y * 0.09) * 14;
+    const tone = 70 + Math.floor(Math.sin(y * 0.27) * 16 + Math.random() * 14);
+    ctx.fillStyle = `rgb(${tone + 26},${Math.floor(tone * 0.68)},${Math.floor(tone * 0.36)})`;
+    ctx.fillRect(0, y, size, 2);
+    if (y % 18 === 0) {
+      ctx.fillStyle = 'rgba(26, 14, 6, 0.38)';
+      ctx.fillRect(0, y + (wave > 0 ? 1 : 0), size, 1.5);
+    }
+  }
+  for (let i = 0; i < 600; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(32, 16, 6, 0.2)' : 'rgba(165, 112, 66, 0.14)';
+    ctx.fillRect(Math.random() * size, Math.random() * size, 14 + Math.random() * 24, 1.2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Striped handwoven village canopy cloth texture (zero flat plastic awnings!).
+ */
+export function createWovenClothTexture(
+  primaryHex: string,
+  stripeHex: string,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = primaryHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Broad handloom stripes + fine gold trim lines
+  const stripeW = 32;
+  for (let x = 0; x < size; x += stripeW * 2) {
+    ctx.fillStyle = stripeHex;
+    ctx.fillRect(x, 0, stripeW, size);
+    ctx.fillStyle = 'rgba(246, 206, 112, 0.55)';
+    ctx.fillRect(x - 2, 0, 2, size);
+    ctx.fillRect(x + stripeW, 0, 2, size);
+  }
+
+  // Subtle woven linen thread texture
+  ctx.fillStyle = 'rgba(20, 12, 6, 0.08)';
+  for (let y = 0; y < size; y += 4) ctx.fillRect(0, y, size, 1);
+  for (let x = 0; x < size; x += 4) ctx.fillRect(x, 0, 1, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
 }

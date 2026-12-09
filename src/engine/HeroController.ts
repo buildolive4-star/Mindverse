@@ -54,10 +54,10 @@ export class HeroController {
   private landingSquash = 0;
   private wasGrounded = true;
   private wasRunning = false;
-  private readonly playerRadius = 0.54;
+  private readonly playerRadius = 0.48;
   private readonly gravity = -21.0;
-  private readonly walkSpeed = 5.6;
-  private readonly runSpeed = 8.8;
+  private readonly walkSpeed = 7.6;
+  private readonly runSpeed = 13.2;
 
   constructor(heroTemplate: THREE.Group, initialPos: [number, number, number], initialYaw: number) {
     this.position.set(initialPos[0], initialPos[1], initialPos[2]);
@@ -242,7 +242,7 @@ export class HeroController {
     // Horizontal ground & air movement
     if (this.isGrounded) {
       this.jumpCoyoteTimer = 0.12;
-      const accel = hasMoveInput ? 13.0 : 11.5;
+      const accel = hasMoveInput ? 16.0 : 14.0;
       this.velocity.x = THREE.MathUtils.damp(this.velocity.x, _moveDir.x * targetSpeed, accel, dt);
       this.velocity.z = THREE.MathUtils.damp(this.velocity.z, _moveDir.z * targetSpeed, accel, dt);
     } else {
@@ -282,10 +282,10 @@ export class HeroController {
     this.position.y += this.velocity.y * dt;
     this.position.z += this.velocity.z * dt;
 
-    // Tight perimeter wall clamp + 2-pass OBB & circle collider resolution
-    const maxX = 68.4;
-    const minZ = missionComplete ? -74.0 : -66.5;
-    const maxZ = 68.4;
+    // Full 280m x 280m village perimeter clamp (freely explore everywhere; only North Gate doorway seals before Mission 05)
+    const maxX = 129.5;
+    const minZ = -129.5;
+    const maxZ = 129.5;
     const r = this.playerRadius;
 
     for (let pass = 0; pass < 2; pass++) {
@@ -346,6 +346,11 @@ export class HeroController {
         }
       }
 
+      // Block only the sealed North Gate archway doorway itself until Mission 05 is done
+      if (!missionComplete && Math.abs(this.position.x) < 3.4 && this.position.z < -122.2) {
+        this.position.z = -122.2;
+      }
+
       // Re-clamp perimeter after push-out so corners cannot push hero past boundary walls
       this.position.x = THREE.MathUtils.clamp(this.position.x, -maxX, maxX);
       this.position.z = THREE.MathUtils.clamp(this.position.z, minZ, maxZ);
@@ -374,7 +379,7 @@ export class HeroController {
       let diff = targetYaw - this.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * (1 - Math.exp(-11 * dt));
+      this.yaw += diff * (1 - Math.exp(-14.5 * dt));
     }
 
     this.group.position.copy(this.position);
@@ -383,9 +388,12 @@ export class HeroController {
     // Footstep SFX
     if (this.isGrounded && planarSpeed > 1.2) {
       const onStone =
-        Math.abs(this.position.x) < 3.6 ||
-        Math.abs(this.position.z) < 3.6 ||
-        Math.hypot(this.position.x, this.position.z) < 12;
+        Math.abs(this.position.x) < 3.8 ||
+        Math.abs(this.position.z) < 3.8 ||
+        Math.abs(Math.abs(this.position.x) - 78) < 3.4 ||
+        Math.abs(Math.abs(this.position.z) - 78) < 3.4 ||
+        Math.hypot(this.position.x, this.position.z) < 12.2 ||
+        Math.hypot(this.position.x, this.position.z - 78) < 11.2;
       audio.playFootstep(onStone, this.wasRunning);
     }
 

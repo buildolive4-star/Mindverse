@@ -11,6 +11,7 @@ import {
   Lock,
   MapPin,
   MessageSquare,
+  Navigation,
   RotateCcw,
   Volume2,
   VolumeX,
@@ -44,6 +45,7 @@ interface GameModalsProps {
   onToggleMute: () => void;
   onResetProgress: () => void;
   onReturnToTitle: () => void;
+  onFastTravel: (x: number, z: number, name: string) => void;
 }
 
 export const GameModals: React.FC<GameModalsProps> = ({
@@ -64,6 +66,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onToggleMute,
   onResetProgress,
   onReturnToTitle,
+  onFastTravel,
 }) => {
   const [lineIdx, setLineIdx] = useState(0);
   const [bookTab, setBookTab] = useState<'slides' | 'topics'>('slides');
@@ -135,7 +138,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
     const unlockedCount = unlockedSlideIds.length;
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-5 bg-[#030612]/80">
-        <div className="w-full max-w-3xl max-h-[90vh] flex flex-col bg-[#080F24] border border-[#E6B84D]/30 rounded-3xl overflow-hidden shadow-[0_28px_72px_rgba(0,0,0,0.78)] mv-scale-in">
+        <div className="w-full max-w-3xl max-h-[88dvh] flex flex-col bg-[#080F24] border border-[#E6B84D]/30 rounded-3xl overflow-hidden shadow-[0_28px_72px_rgba(0,0,0,0.78)] mv-scale-in">
           <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-[#E6B84D]/14 border border-[#E6B84D]/35 flex items-center justify-center text-[#F3CA62] shrink-0">
@@ -408,85 +411,139 @@ export const GameModals: React.FC<GameModalsProps> = ({
   }
 
   if (activeModal === 'map') {
-    const toPct = (coord: number) => ((coord + 75) / 150) * 100;
+    const toPct = (coord: number) => Math.max(4, Math.min(96, ((coord + 136) / 272) * 100));
+    const safeFastTravel = (lm: (typeof LANDMARKS)[number]) => {
+      // Spawn cleanly on the paved approach right beside water/fountain/gate landmarks
+      let tx = lm.x;
+      let tz = lm.z;
+      if (lm.id === 'square') tz = 8;
+      else if (lm.id === 'pond') tz = -35;
+      else if (lm.id === 'east_pond') tz = -72;
+      else if (lm.id === 'temple') tz = -35;
+      else if (lm.id === 'south_plaza') tz = 69;
+      else if (lm.id === 'west_pavilion') tx = -78;
+      else if (lm.id === 'north_gate') tz = -114;
+      onFastTravel(tx, tz, lm.name);
+    };
+
     return (
-      <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-[#030612]/78">
-        <div className="w-full max-w-xl bg-[#080F24] border border-[#E6B84D]/30 rounded-3xl overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.75)] mv-scale-in">
-          <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <MapPin className="w-5 h-5 text-[#F3CA62]" />
-              <h3 className="font-display text-lg font-bold text-[#FFF3C4] tracking-wide">
-                Ancient Knowledge Village Map
-              </h3>
+      <div className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-5 bg-[#030612]/80">
+        <div className="w-full max-w-2xl max-h-[88dvh] flex flex-col bg-[#080F24] border border-[#E6B84D]/35 rounded-3xl overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.78)] mv-scale-in">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <MapPin className="w-5 h-5 text-[#F3CA62] shrink-0" />
+              <div className="min-w-0">
+                <h3 className="font-display text-base sm:text-lg font-bold text-[#FFF3C4] tracking-wide truncate">
+                  Grand Village Map (280m × 280m)
+                </h3>
+                <p className="text-[10px] sm:text-[11px] text-[#93C5FD]/85 truncate">
+                  Tap any landmark or Go button to Fast Travel instantly
+                </p>
+              </div>
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Map"
-              className="min-w-[40px] min-h-[40px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[#F5ECD8] flex items-center justify-center cursor-pointer"
+              className="min-w-[40px] min-h-[40px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[#F5ECD8] flex items-center justify-center shrink-0 cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="p-5 flex flex-col sm:flex-row gap-5 items-center">
-            <div className="relative w-64 h-64 sm:w-72 sm:h-72 shrink-0 rounded-2xl bg-[#10241A] border border-[#E6B84D]/40 overflow-hidden shadow-inner">
-              <div className="absolute left-1/2 top-2 bottom-2 w-2.5 -translate-x-1/2 bg-[#C8A46E]/60" />
-              <div className="absolute top-1/2 left-8 right-8 h-2.5 -translate-y-1/2 bg-[#C8A46E]/60" />
-              <div className="absolute left-1/2 top-1/2 w-8 h-8 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#F3CA62] bg-[#C8A46E]/45" />
+          <div className="p-4 sm:p-5 overflow-y-auto mv-scroll flex flex-col sm:flex-row gap-4 sm:gap-5 items-center sm:items-start">
+            {/* Interactive 280m x 280m World Map Canvas */}
+            <div className="relative w-64 h-64 sm:w-72 sm:h-72 shrink-0 rounded-2xl bg-[#10251A] border border-[#E6B84D]/45 overflow-hidden shadow-inner">
+              {/* Outer Ring Scenic Boulevard (±78m -> 21.3% to 78.7%) */}
+              <div
+                className="absolute border-[3px] border-[#C8A46E]/50 rounded-md pointer-events-none"
+                style={{ left: '21.3%', right: '21.3%', top: '21.3%', bottom: '21.3%' }}
+              />
+              {/* Main N-S & E-W Grand Avenues */}
+              <div className="absolute left-1/2 top-2 bottom-2 w-2 -translate-x-1/2 bg-[#C8A46E]/65 pointer-events-none" />
+              <div className="absolute top-1/2 left-4 right-4 h-2 -translate-y-1/2 bg-[#C8A46E]/65 pointer-events-none" />
+              {/* Central Mandapa Square */}
+              <div className="absolute left-1/2 top-1/2 w-6 h-6 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#F3CA62] bg-[#C8A46E]/50 pointer-events-none" />
+
+              {/* District Cardinal Watermarks */}
+              <span className="absolute top-1.5 left-2 text-[8px] font-bold tracking-wider uppercase text-emerald-300/45 pointer-events-none">
+                N · Sanctuary
+              </span>
+              <span className="absolute bottom-1.5 left-2 text-[8px] font-bold tracking-wider uppercase text-amber-200/45 pointer-events-none">
+                S · Heritage
+              </span>
 
               {LANDMARKS.map((lm) => (
-                <div
+                <button
                   key={lm.id}
-                  title={lm.name}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+                  type="button"
+                  title={`Fast Travel: ${lm.name}`}
+                  onClick={() => safeFastTravel(lm)}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group"
                   style={{ left: `${toPct(lm.x)}%`, top: `${toPct(lm.z)}%` }}
                 >
                   <div
-                    className="w-3 h-3 rounded-full border border-white/85 shadow"
+                    className="w-3 h-3 rounded-full border border-white/90 shadow group-hover:scale-125 transition-transform"
                     style={{ backgroundColor: lm.color }}
                   />
-                  <span className="mt-0.5 text-[8px] font-bold text-[#FFF3C4] bg-[#070C1D]/85 px-1.5 py-0.5 rounded whitespace-nowrap">
+                  <span className="mt-0.5 text-[7.5px] font-bold text-[#FFF3C4] bg-[#070C1D]/88 px-1 py-0.5 rounded whitespace-nowrap">
                     {lm.name.split(' ')[0]}
                   </span>
-                </div>
+                </button>
               ))}
 
               {NPCS.map((n) => (
                 <div
                   key={n.id}
                   title={n.name}
-                  className="absolute w-2 h-2 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-amber-300 border border-[#070C1D]"
+                  className="absolute w-2 h-2 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-amber-300 border border-[#070C1D] pointer-events-none"
                   style={{ left: `${toPct(n.position[0])}%`, top: `${toPct(n.position[2])}%` }}
                 />
               ))}
 
+              {/* Player Live Position */}
               <div
-                className="absolute w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-400 border-2 border-white shadow-[0_0_12px_rgba(34,211,238,0.8)]"
+                className="absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-400 border-2 border-white shadow-[0_0_12px_rgba(34,211,238,0.9)] pointer-events-none"
                 style={{ left: `${toPct(hud.posX)}%`, top: `${toPct(hud.posZ)}%` }}
               />
             </div>
 
-            <div className="flex-1 w-full space-y-2 text-xs">
-              <div className="font-display text-sm text-[#F3CA62] font-bold mb-1">
-                Zone 01 Landmarks
+            {/* Fast Travel Landmark Directory */}
+            <div className="flex-1 w-full space-y-1.5 text-xs">
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-display text-sm text-[#F3CA62] font-bold">
+                  Zone 01 Fast Travel
+                </span>
+                <span className="font-mono text-[10px] text-cyan-300 font-semibold tabular-nums">
+                  ({hud.posX.toFixed(0)}, {hud.posZ.toFixed(0)})
+                </span>
               </div>
-              {LANDMARKS.map((lm) => (
-                <div key={lm.id} className="flex items-center justify-between gap-2 text-[#F5ECD8]/90">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: lm.color }} />
-                    <div className="min-w-0">
-                      <div className="font-semibold truncate">{lm.name}</div>
-                      <div className="text-[10px] text-[#93C5FD]/80 truncate">{lm.subtitle}</div>
+              <div className="space-y-1.5 max-h-[38dvh] sm:max-h-[260px] overflow-y-auto mv-scroll pr-1">
+                {LANDMARKS.map((lm) => (
+                  <div
+                    key={lm.id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#0E1836] border border-white/[0.07]"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: lm.color }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#FFF3C4] truncate">{lm.name}</div>
+                        <div className="text-[10px] text-[#93C5FD]/80 truncate">{lm.subtitle}</div>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => safeFastTravel(lm)}
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#E6B84D]/18 hover:bg-[#E6B84D] text-[#F6C953] hover:text-[#070C1D] border border-[#E6B84D]/45 font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      <span>Go</span>
+                    </button>
                   </div>
-                  <span className="font-mono text-[10px] text-[#F5ECD8]/45 tabular-nums shrink-0">
-                    ({lm.x}, {lm.z})
-                  </span>
-                </div>
-              ))}
-              <div className="pt-2.5 border-t border-white/[0.08] font-mono text-[11px] text-cyan-300 font-semibold tabular-nums">
-                Aryaveer: ({hud.posX.toFixed(1)}, {hud.posZ.toFixed(1)})
+                ))}
               </div>
             </div>
           </div>
@@ -542,8 +599,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
   // Pause Modal
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#030612]/78">
-      <div className="w-full max-w-md bg-[#091127] border border-[#E6B84D]/35 rounded-3xl p-5 sm:p-6 shadow-[0_24px_64px_rgba(0,0,0,0.75)] mv-scale-in">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-[#030612]/78">
+      <div className="w-full max-w-md max-h-[88dvh] overflow-y-auto mv-scroll bg-[#091127] border border-[#E6B84D]/35 rounded-3xl p-5 sm:p-6 shadow-[0_24px_64px_rgba(0,0,0,0.75)] mv-scale-in">
         <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.08]">
           <h3 className="font-display text-lg font-bold text-[#FFF3C4] tracking-wide">Paused</h3>
           <button

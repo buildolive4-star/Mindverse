@@ -13,6 +13,7 @@ import {
   createTerrainMaterial,
   groundHeightAt,
 } from './Materials';
+import { buildVillageDecorations, type VillageAtmosphereRefs } from './VillageDecorations';
 
 export interface CircleCollider {
   x: number;
@@ -131,6 +132,7 @@ export interface WorldRefs {
   questBeaconGroup: THREE.Group;
   questBeaconRing: THREE.Mesh;
   questBeaconCrystal: THREE.Mesh;
+  villageAtmosphere: VillageAtmosphereRefs;
   dispose: () => void;
 }
 
@@ -180,27 +182,81 @@ function createInstancedFromTemplate(
   matrices: THREE.Matrix4[],
   scene: THREE.Scene,
   disposables: { dispose: () => void }[],
-  castShadow = false
+  castShadow = false,
+  lodEntries?: LodEntry[],
+  maxLodDist = 140,
+  chunkSize = 72
 ): void {
   if (matrices.length === 0) return;
   template.updateMatrixWorld(true);
+
+  // Spatial chunking so Three.js frustum-culls off-screen chunks AND LOD distance-culls distant ones!
+  const chunks = new Map<string, { mats: THREE.Matrix4[]; sumX: number; sumZ: number }>();
+  if (chunkSize > 0 && matrices.length > 4) {
+    for (let i = 0; i < matrices.length; i++) {
+      const m = matrices[i];
+      const px = m.elements[12];
+      const pz = m.elements[14];
+      const cx = Math.floor(px / chunkSize);
+      const cz = Math.floor(pz / chunkSize);
+      const key = `${cx}_${cz}`;
+      let bucket = chunks.get(key);
+      if (!bucket) {
+        bucket = { mats: [], sumX: 0, sumZ: 0 };
+        chunks.set(key, bucket);
+      }
+      bucket.mats.push(m);
+      bucket.sumX += px;
+      bucket.sumZ += pz;
+    }
+  } else {
+    let sumX = 0;
+    let sumZ = 0;
+    for (let i = 0; i < matrices.length; i++) {
+      sumX += matrices[i].elements[12];
+      sumZ += matrices[i].elements[14];
+    }
+    chunks.set('all', { mats: matrices, sumX, sumZ });
+  }
+
+  const meshNodes: THREE.Mesh[] = [];
   template.traverse((obj) => {
     const m = obj as THREE.Mesh;
-    if (!m.isMesh || !m.geometry || !m.material) return;
-    const mat = Array.isArray(m.material) ? m.material[0] : m.material;
-    const inst = new THREE.InstancedMesh(m.geometry, mat, matrices.length);
-    inst.castShadow = castShadow;
-    inst.receiveShadow = true;
-    const localMat = m.matrixWorld;
-    const tmp = new THREE.Matrix4();
-    for (let i = 0; i < matrices.length; i++) {
-      tmp.copy(matrices[i]).multiply(localMat);
-      inst.setMatrixAt(i, tmp);
+    if (m.isMesh && m.geometry && m.material) {
+      meshNodes.push(m);
     }
-    inst.instanceMatrix.needsUpdate = true;
-    inst.computeBoundingSphere();
-    scene.add(inst);
-    disposables.push(inst);
+  });
+
+  const tmp = new THREE.Matrix4();
+  chunks.forEach((bucket) => {
+    const count = bucket.mats.length;
+    const avgX = bucket.sumX / count;
+    const avgZ = bucket.sumZ / count;
+    const chunkGroup = lodEntries ? new THREE.Group() : null;
+
+    for (let n = 0; n < meshNodes.length; n++) {
+      const m = meshNodes[n];
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+      const inst = new THREE.InstancedMesh(m.geometry, mat, count);
+      inst.castShadow = castShadow;
+      inst.receiveShadow = true;
+      inst.frustumCulled = true;
+      const localMat = m.matrixWorld;
+      for (let i = 0; i < count; i++) {
+        tmp.copy(bucket.mats[i]).multiply(localMat);
+        inst.setMatrixAt(i, tmp);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      if (chunkGroup) chunkGroup.add(inst);
+      else scene.add(inst);
+      disposables.push(inst);
+    }
+
+    if (chunkGroup && lodEntries) {
+      scene.add(chunkGroup);
+      lodEntries.push({ obj: chunkGroup, x: avgX, z: avgZ, maxDist: maxLodDist });
+    }
   });
 }
 
@@ -565,19 +621,19 @@ export function buildAncientVillageWorld(
   const cowMixers: { mixer: THREE.AnimationMixer; root: THREE.Object3D; isCartPuller: boolean }[] = [];
   const disposables: { dispose: () => void }[] = [];
 
-  const maxLodDist = quality === 'low' ? 60 : quality === 'medium' ? 85 : 120;
+  const maxLodDist = quality === 'low' ? 115 : quality === 'medium' ? 155 : 210;
 
-  // Hot Vivid Sky Dome with Glowing Sun Disc, Golden Corona & Soft Drifting Cumulus Clouds
+  // Crisp Natural Daylight Sky Dome with Glowing Sun Disc & Soft Drifting Cumulus Clouds
   const skyUniforms = { uTime: { value: 0 } };
-  const skyGeo = new THREE.SphereGeometry(235, 32, 20);
+  const skyGeo = new THREE.SphereGeometry(420, 28, 16);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      topColor: { value: new THREE.Color(0x165fe0) },
-      midColor: { value: new THREE.Color(0x5eb4ff) },
-      horizonColor: { value: new THREE.Color(0xf8cf82) },
+      topColor: { value: new THREE.Color(0x2472de) },
+      midColor: { value: new THREE.Color(0x74c0f7) },
+      horizonColor: { value: new THREE.Color(0xd2e9fb) },
       sunDir: { value: new THREE.Vector3(28, 42, 24).normalize() },
       uTime: skyUniforms.uTime,
     },
@@ -715,10 +771,10 @@ export function buildAncientVillageWorld(
   );
 
   // =========================================================================
-  // 1. MULTI-BIOME PROCEDURAL TERRAIN ("Jameen" 150m x 150m + Horizon Hills)
+  // 1. MULTI-BIOME PROCEDURAL TERRAIN ("Jameen" 280m x 280m Village + Open Horizon Meadow)
   // =========================================================================
-  const terrainSegs = quality === 'low' ? 72 : 110;
-  const terrainGeo = new THREE.PlaneGeometry(290, 290, terrainSegs, terrainSegs);
+  const terrainSegs = quality === 'low' ? 96 : 128;
+  const terrainGeo = new THREE.PlaneGeometry(480, 480, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < posAttr.count; i++) {
@@ -748,9 +804,9 @@ export function buildAncientVillageWorld(
     const roadMat = new THREE.MeshStandardMaterial({
       map: mapTex,
       bumpMap: bumpTex,
-      bumpScale: 0.085,
-      roughness: 0.86,
-      metalness: 0.03,
+      bumpScale: 0.11,
+      roughness: 0.9,
+      metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -779,10 +835,15 @@ export function buildAncientVillageWorld(
     disposables.push(mapTex, bumpTex, roadMat, roadGeo, curbGeo);
   };
 
-  // Main North-South Avenue (South Gate to Ancient Temple)
-  makeRoad(6.8, 126, 0, -4);
-  // East-West Avenue (Ashram side to Market side)
-  makeRoad(6.2, 84, 0, 0, Math.PI / 2);
+  // Main Royal North-South Avenue (South Gate z=+116 to North Mystery Gate z=-124)
+  makeRoad(6.8, 246, 0, -4);
+  // Grand East-West Avenue (West Sakura Pavilion x=-116 to East Artisan Bazaar x=+116)
+  makeRoad(6.2, 232, 0, 0, Math.PI / 2);
+  // Outer Ring Scenic Boulevard (connects all 4 outer village districts seamlessly!)
+  makeRoad(5.0, 156, -78, 0);
+  makeRoad(5.0, 156, 78, 0);
+  makeRoad(5.0, 156, 0, 78, Math.PI / 2);
+  makeRoad(5.0, 156, 0, -78, Math.PI / 2);
   // Branch road to Rishi Vedant Ashram (-28, -14)
   makeRoad(3.6, 16, -24, -7, -0.35);
   // Branch road to Knowledge House (24, -24)
@@ -838,7 +899,7 @@ export function buildAncientVillageWorld(
   circleColliders.push({ x: 0, z: 0, radius: 2.2 });
 
   // =========================================================================
-  // 3. LANTERN HOUSINGS WITH OPTICAL CRYSTAL GLASS
+  // 3. LANTERN HOUSINGS WITH OPTICAL CRYSTAL GLASS (CENTRAL + OUTER BOULEVARDS)
   // =========================================================================
   const lanternCoords: [number, number][] = [
     [-4.2, 12],
@@ -851,6 +912,24 @@ export function buildAncientVillageWorld(
     [18, -16],
     [-4.5, -34],
     [4.5, -34],
+    // Extended South & North Royal Avenue Lanterns
+    [-4.5, 58],
+    [4.5, 58],
+    [-4.5, 96],
+    [4.5, 96],
+    [-4.5, -66],
+    [4.5, -66],
+    [-4.5, -102],
+    [4.5, -102],
+    // Outer East-West & Ring Boulevard Lanterns
+    [-52, -4.4],
+    [-52, 4.4],
+    [52, -4.4],
+    [52, 4.4],
+    [-74, 42],
+    [74, 42],
+    [-74, -42],
+    [74, -42],
   ];
   const postGeo = new THREE.CylinderGeometry(0.08, 0.12, 2.3, 8);
   const capGeo = new THREE.ConeGeometry(0.32, 0.28, 6);
@@ -862,28 +941,49 @@ export function buildAncientVillageWorld(
     emissiveIntensity: 1.8,
     roughness: 0.2,
   });
-  disposables.push(postGeo, capGeo, glassHousingGeo, flameGeo, flameMat);
+  const lanternGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xfff7dc,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.35,
+    roughness: 0.14,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.46,
+    depthWrite: false,
+  });
+  disposables.push(postGeo, capGeo, glassHousingGeo, flameGeo, flameMat, lanternGlassMat);
 
-  lanternCoords.forEach(([lx, lz]) => {
-    const lg = new THREE.Group();
-    const post = new THREE.Mesh(postGeo, darkStoneMat);
-    post.position.y = 1.15;
-    const flame = new THREE.Mesh(flameGeo, flameMat);
-    flame.position.y = 2.52;
-    const housing = new THREE.Mesh(glassHousingGeo, crystalGlassMat);
-    housing.position.y = 2.52;
-    housing.renderOrder = 5;
-    const cap = new THREE.Mesh(capGeo, bronzeMat);
-    cap.position.y = 2.86;
-    lg.add(post, flame, housing, cap);
-    lg.position.set(lx, groundHeightAt(lx, lz), lz);
-    scene.add(lg);
-    circleColliders.push({ x: lx, z: lz, radius: 0.45 });
-    lodEntries.push({ obj: lg, x: lx, z: lz, maxDist: maxLodDist });
+  // Batch all 26 street lanterns into just 4 GPU InstancedMesh draw calls (was 104 meshes + 26 physical glass passes!)
+  const lPostInst = new THREE.InstancedMesh(postGeo, darkStoneMat, lanternCoords.length);
+  const lFlameInst = new THREE.InstancedMesh(flameGeo, flameMat, lanternCoords.length);
+  const lGlassInst = new THREE.InstancedMesh(glassHousingGeo, lanternGlassMat, lanternCoords.length);
+  const lCapInst = new THREE.InstancedMesh(capGeo, bronzeMat, lanternCoords.length);
+  const lDummy = new THREE.Object3D();
+  lanternCoords.forEach(([lx, lz], i) => {
+    const ly = groundHeightAt(lx, lz);
+    lDummy.rotation.set(0, 0, 0);
+    lDummy.scale.setScalar(1);
+    lDummy.position.set(lx, ly + 1.15, lz);
+    lDummy.updateMatrix();
+    lPostInst.setMatrixAt(i, lDummy.matrix);
+    lDummy.position.set(lx, ly + 2.52, lz);
+    lDummy.updateMatrix();
+    lFlameInst.setMatrixAt(i, lDummy.matrix);
+    lGlassInst.setMatrixAt(i, lDummy.matrix);
+    lDummy.position.set(lx, ly + 2.86, lz);
+    lDummy.updateMatrix();
+    lCapInst.setMatrixAt(i, lDummy.matrix);
+    circleColliders.push({ x: lx, z: lz, radius: 0.28 });
+  });
+  [lPostInst, lFlameInst, lGlassInst, lCapInst].forEach((inst) => {
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    scene.add(inst);
+    disposables.push(inst);
   });
 
   // =========================================================================
-  // 4. VILLAGE HOUSES (~11m - 20m SCALE) WITH EXACT ORIENTED BOX COLLIDERS
+  // 4. MASSIVE 24-HOUSE VILLAGE (SPATIALLY CHUNKED & FRUSTUM-CULLED FOR 60 FPS!)
   // =========================================================================
   const housePlacements: {
     key: string;
@@ -893,29 +993,45 @@ export function buildAncientVillageWorld(
     scale: number;
     ySink?: number;
   }[] = [
-    // Rishi Vedant Ashram main sanctuary (West, clear of Altar -25,-14 and Rishi -23,-10)
+    // --- INNER CORE VILLAGE (Original 11 landmark houses preserved) ---
     { key: 'house_tripo', x: -37, z: -19, rotY: Math.PI / 2, scale: 0.92, ySink: 0.1 },
-    // Knowledge House (North-East, rotated so 21m front faces Scroll at 21,-20 cleanly)
     { key: 'house_minka', x: 31, z: -29, rotY: -Math.PI * 0.5, scale: 1.0 },
-    // Central-avenue flanking houses (clear of roads & cow cart path x=±8.5)
     { key: 'house_old', x: 19, z: 20, rotY: -Math.PI * 0.55, scale: 1.08 },
     { key: 'house_tripo', x: -23, z: 21, rotY: Math.PI * 0.5, scale: 0.92, ySink: 0.1 },
-    // Market & East neighborhood (clear of market stalls at 29,12 and 32,4)
     { key: 'house_modern', x: 45, z: 16, rotY: -Math.PI / 2, scale: 0.78, ySink: 0.1 },
     { key: 'house_old', x: 41, z: -11, rotY: -Math.PI * 0.65, scale: 1.08 },
-    // West & South neighborhoods
     { key: 'house_minka', x: -42, z: 16, rotY: 0, scale: 1.05 },
     { key: 'house_abandoned', x: -33, z: 44, rotY: Math.PI * 0.2, scale: 0.8 },
     { key: 'house_abandoned', x: 33, z: 44, rotY: -Math.PI * 0.2, scale: 0.8 },
     { key: 'house_modern', x: -44, z: -40, rotY: Math.PI * 0.35, scale: 0.78, ySink: 0.1 },
     { key: 'house_modern', x: 44, z: -44, rotY: -Math.PI * 0.75, scale: 0.78, ySink: 0.1 },
+
+    // --- SOUTH HERITAGE RESIDENTIAL QUARTER ---
+    { key: 'house_tripo', x: -24, z: 62, rotY: Math.PI * 0.5, scale: 0.96, ySink: 0.1 },
+    { key: 'house_old', x: 24, z: 62, rotY: -Math.PI * 0.5, scale: 1.06 },
+    { key: 'house_minka', x: -34, z: 98, rotY: 0, scale: 1.05 },
+    { key: 'house_tripo', x: 34, z: 98, rotY: Math.PI, scale: 0.94, ySink: 0.1 },
+
+    // --- WEST BOTANICAL ORCHARD & SAKURA DISTRICT ---
+    { key: 'house_minka', x: -62, z: -26, rotY: Math.PI * 0.5, scale: 1.02 },
+    { key: 'house_old', x: -102, z: 26, rotY: Math.PI * 0.45, scale: 1.06 },
+    { key: 'house_tripo', x: -100, z: -64, rotY: Math.PI * 0.35, scale: 0.92, ySink: 0.1 },
+
+    // --- EAST ARTISAN BAZAAR & FARMSTEAD QUARTER ---
+    { key: 'house_old', x: 62, z: 34, rotY: -Math.PI * 0.5, scale: 1.05 },
+    { key: 'house_modern', x: 104, z: -28, rotY: -Math.PI * 0.5, scale: 0.8, ySink: 0.1 },
+    { key: 'house_minka', x: 106, z: 38, rotY: -Math.PI * 0.6, scale: 1.05 },
+
+    // --- NORTH TEMPLE FOREST SANCTUARY ESTATES ---
+    { key: 'house_minka', x: -34, z: -98, rotY: Math.PI, scale: 1.04 },
+    { key: 'house_tripo', x: -62, z: -98, rotY: Math.PI * 0.88, scale: 0.94, ySink: 0.1 },
+    { key: 'house_modern', x: 60, z: -98, rotY: -Math.PI * 0.88, scale: 0.8, ySink: 0.1 },
   ];
 
-  const isMobile = typeof window !== 'undefined' && (window.innerWidth < 900 || 'ontouchstart' in window);
-  const enableEnvShadows = !isSoftwareGl && (isMobile ? quality === 'high' : quality !== 'low');
+  const enableEnvShadows = !isSoftwareGl && quality !== 'low';
   const tmpHouseBox = new THREE.Box3();
   const tmpHouseSize = new THREE.Vector3();
-  const tripoHouseMatrices: THREE.Matrix4[] = [];
+  const houseMatricesByKey: Record<string, THREE.Matrix4[]> = {};
   const matDummy = new THREE.Object3D();
 
   housePlacements.forEach((hp) => {
@@ -925,47 +1041,50 @@ export function buildAncientVillageWorld(
     tmpHouseBox.getSize(tmpHouseSize);
     const hy = groundHeightAt(hp.x, hp.z);
 
-    if (hp.key === 'house_tripo') {
-      matDummy.position.set(hp.x, hy - (hp.ySink ?? 0.08), hp.z);
-      matDummy.rotation.set(0, hp.rotY, 0);
-      matDummy.scale.setScalar(hp.scale);
-      matDummy.updateMatrix();
-      tripoHouseMatrices.push(matDummy.matrix.clone());
-    } else {
-      const house = cloneForWorld(template.scene, false, enableEnvShadows);
-      house.scale.multiplyScalar(hp.scale);
-      house.position.set(hp.x, hy - (hp.ySink ?? 0.04), hp.z);
-      house.rotation.y = hp.rotY;
-      scene.add(house);
-      lodEntries.push({ obj: house, x: hp.x, z: hp.z, maxDist: maxLodDist + 25 });
-    }
+    matDummy.position.set(hp.x, hy - (hp.ySink ?? 0.06), hp.z);
+    matDummy.rotation.set(0, hp.rotY, 0);
+    matDummy.scale.setScalar(hp.scale);
+    matDummy.updateMatrix();
+    if (!houseMatricesByKey[hp.key]) houseMatricesByKey[hp.key] = [];
+    houseMatricesByKey[hp.key].push(matDummy.matrix.clone());
 
-    // Exact Oriented Bounding Box (OBB) matching true GLB footprint so Aryaveer never walks inside!
-    const halfW = Math.max(2.5, tmpHouseSize.x * 0.5 * hp.scale + 0.15);
-    const halfD = Math.max(2.5, tmpHouseSize.z * 0.5 * hp.scale + 0.15);
+    // Snug Oriented Bounding Box (OBB) matching true house walls so player glides cleanly past eaves!
+    const halfW = Math.max(2.1, tmpHouseSize.x * 0.46 * hp.scale);
+    const halfD = Math.max(2.1, tmpHouseSize.z * 0.46 * hp.scale);
     boxColliders.push({ x: hp.x, z: hp.z, halfW, halfD, rotY: hp.rotY });
   });
-  createInstancedFromTemplate(assetLoader.getAsset('house_tripo').scene, tripoHouseMatrices, scene, disposables, false);
+  Object.entries(houseMatricesByKey).forEach(([key, mats]) => {
+    createInstancedFromTemplate(
+      assetLoader.getAsset(key).scene,
+      mats,
+      scene,
+      disposables,
+      enableEnvShadows && key !== 'house_tripo',
+      lodEntries,
+      maxLodDist + 40,
+      72
+    );
+  });
 
   // =========================================================================
-  // 5. LANDMARKS: GLB VILLAGE GATES, ASHRAM ALTAR, MARKET, KNOWLEDGE SCROLL, TEMPLE & KUND
+  // 5. LANDMARKS: GLB VILLAGE GATES, ASHRAM ALTAR, MARKET, KNOWLEDGE SCROLL, TEMPLE & KUNDS
   // =========================================================================
-  // South Main Village Gate (0, 58) & North Exit Gate (0, -68) using Tripo Stone Archway GLB (Instanced)
+  // South Main Village Gate (0, +116) & North Exit Gate (0, -124) using Tripo Stone Archway GLB (Instanced)
   const gateTemplate = assetLoader.getAsset('village_gate').scene;
   const gateMatrices: THREE.Matrix4[] = [];
   [
-    { x: 0, z: 58, rotY: 0 },
-    { x: 0, z: -68, rotY: Math.PI },
+    { x: 0, z: 116, rotY: 0 },
+    { x: 0, z: -124, rotY: Math.PI },
   ].forEach((gp) => {
     matDummy.position.set(gp.x, groundHeightAt(gp.x, gp.z) - 0.1, gp.z);
     matDummy.rotation.set(0, gp.rotY, 0);
-    matDummy.scale.set(1.35, 1.0, 1.15);
+    matDummy.scale.set(1.38, 1.05, 1.18);
     matDummy.updateMatrix();
     gateMatrices.push(matDummy.matrix.clone());
-    // Solid left & right stone towers leaving wide ~3.7m center archway open to walk through
+    // Solid left & right stone towers leaving wide ~3.8m center archway open to walk through
     boxColliders.push(
-      { x: gp.x - 3.7, z: gp.z, halfW: 1.85, halfD: 1.55, rotY: 0 },
-      { x: gp.x + 3.7, z: gp.z, halfW: 1.85, halfD: 1.55, rotY: 0 }
+      { x: gp.x - 3.75, z: gp.z, halfW: 1.85, halfD: 1.55, rotY: 0 },
+      { x: gp.x + 3.75, z: gp.z, halfW: 1.85, halfD: 1.55, rotY: 0 }
     );
   });
   createInstancedFromTemplate(gateTemplate, gateMatrices, scene, disposables, false);
@@ -1045,45 +1164,108 @@ export function buildAncientVillageWorld(
   scene.add(scrollGroup);
   circleColliders.push({ x: 21, z: -20, radius: 1.0 });
 
-  // Ancient Temple (0, -44) + Sacred Water Pond (Kund) (-13, -44) + Interactive Temple Bell
+  // Ancient Nagara-Style Multi-Tiered Temple (0, -44) + Stepped Plinth + Corner Spires + Temple Bell
   const templeGroup = new THREE.Group();
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.8, 9.5), darkStoneMat);
-  plinth.position.y = 0.4;
-  const sanctum = new THREE.Mesh(new THREE.BoxGeometry(7.2, 4.2, 6.2), sandstoneMat);
-  sanctum.position.set(0, 2.9, -1.2);
-  const shikhara1 = new THREE.Mesh(new THREE.ConeGeometry(4.4, 3.6, 4), sandstoneMat);
-  shikhara1.rotation.y = Math.PI / 4;
-  shikhara1.position.set(0, 6.8, -1.2);
-  const shikhara2 = new THREE.Mesh(new THREE.ConeGeometry(2.6, 2.2, 4), goldTrimMat);
-  shikhara2.rotation.y = Math.PI / 4;
-  shikhara2.position.set(0, 8.6, -1.2);
-  const kalasha = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 12), goldTrimMat);
-  kalasha.position.set(0, 10.0, -1.2);
+  const plinthLower = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.48, 10.2), darkStoneMat);
+  plinthLower.position.y = 0.24;
+  plinthLower.receiveShadow = true;
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(11.1, 0.42, 9.1), sandstoneMat);
+  plinth.position.y = 0.68;
+  plinth.receiveShadow = true;
+  const sanctum = new THREE.Mesh(new THREE.BoxGeometry(7.2, 4.3, 6.2), sandstoneMat);
+  sanctum.position.set(0, 3.05, -1.2);
+  sanctum.castShadow = enableEnvShadows;
+  sanctum.receiveShadow = true;
 
-  // Carved stone steps & flanking temple diyas at front entrance
-  const step1 = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.28, 1.3), sandstoneMat);
-  step1.position.set(0, 0.14, 5.2);
-  const step2 = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.56, 0.8), sandstoneMat);
-  step2.position.set(0, 0.28, 4.8);
-  [-2.6, 2.6].forEach((dx) => {
-    const diyaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.7, 8), darkStoneMat);
-    diyaBase.position.set(dx, 0.35, 5.1);
-    const diyaFlame = new THREE.Mesh(flameGeo, flameMat);
-    diyaFlame.position.set(dx, 0.85, 5.1);
-    templeGroup.add(diyaBase, diyaFlame);
+  // Carved Corner Pilasters & Cornice Moldings on Sanctum
+  [
+    [-3.55, 1.85],
+    [3.55, 1.85],
+    [-3.55, -4.25],
+    [3.55, -4.25],
+  ].forEach(([px, pz]) => {
+    const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.55, 4.45, 0.55), darkStoneMat);
+    pilaster.position.set(px, 3.05, pz);
+    templeGroup.add(pilaster);
+  });
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.36, 6.9), darkStoneMat);
+  cornice.position.set(0, 5.25, -1.2);
+
+  // Recessed Sanctum Arch Portal with Golden Torana Lintel & Glowing Inner Lamp
+  const doorwayFrame = new THREE.Mesh(new THREE.BoxGeometry(2.35, 3.15, 0.42), darkStoneMat);
+  doorwayFrame.position.set(0, 2.48, 1.92);
+  const doorwayRecess = new THREE.Mesh(
+    new THREE.BoxGeometry(1.65, 2.6, 0.3),
+    new THREE.MeshStandardMaterial({ color: 0x1a120b, roughness: 0.95 })
+  );
+  doorwayRecess.position.set(0, 2.25, 2.02);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.28, 0.52), goldTrimMat);
+  lintel.position.set(0, 4.1, 1.98);
+  const innerLamp = new THREE.Mesh(flameGeo, flameMat);
+  innerLamp.position.set(0, 1.62, 2.08);
+
+  // Multi-Tiered Nagara Shikhara + 4 Corner Urushringa Mini-Spires + Amalaka Disc + Golden Kalasha
+  const shikharaBase = new THREE.Mesh(new THREE.BoxGeometry(5.9, 1.15, 5.2), sandstoneMat);
+  shikharaBase.position.set(0, 5.95, -1.2);
+  const shikhara1 = new THREE.Mesh(new THREE.ConeGeometry(4.2, 3.4, 4), sandstoneMat);
+  shikhara1.rotation.y = Math.PI / 4;
+  shikhara1.position.set(0, 8.05, -1.2);
+  const shikhara2 = new THREE.Mesh(new THREE.ConeGeometry(2.6, 2.3, 4), goldTrimMat);
+  shikhara2.rotation.y = Math.PI / 4;
+  shikhara2.position.set(0, 9.9, -1.2);
+  const amalaka = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.22, 8, 16), goldTrimMat);
+  amalaka.rotation.x = Math.PI / 2;
+  amalaka.position.set(0, 10.95, -1.2);
+  const kalasha = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 12), goldTrimMat);
+  kalasha.position.set(0, 11.45, -1.2);
+
+  // 4 Corner Urushringa Mini-Spires flanking the central Shikhara
+  [
+    [-2.6, -3.5],
+    [2.6, -3.5],
+    [-2.6, 1.1],
+    [2.6, 1.1],
+  ].forEach(([ux, uz]) => {
+    const miniSpire = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.2, 4), sandstoneMat);
+    miniSpire.rotation.y = Math.PI / 4;
+    miniSpire.position.set(ux, 6.6, uz);
+    const miniTip = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), goldTrimMat);
+    miniTip.position.set(ux, 7.82, uz);
+    templeGroup.add(miniSpire, miniTip);
   });
 
-  // Front Mandapa Bell Pavilion at z = +3.2 local (world 0, -40.8)
-  const bellPillarGeo = new THREE.CylinderGeometry(0.22, 0.26, 3.6, 8);
+  // Carved stone steps & flanking temple diyas at front entrance
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.28, 1.4), darkStoneMat);
+  step1.position.set(0, 0.14, 5.4);
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.56, 0.95), sandstoneMat);
+  step2.position.set(0, 0.28, 4.95);
+  [-2.8, 2.8].forEach((dx) => {
+    const diyaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 0.95, 8), darkStoneMat);
+    diyaBase.position.set(dx, 0.48, 5.2);
+    const diyaBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.2, 0.22, 8), bronzeMat);
+    diyaBowl.position.set(dx, 1.02, 5.2);
+    const diyaFlame = new THREE.Mesh(flameGeo, flameMat);
+    diyaFlame.position.set(dx, 1.24, 5.2);
+    templeGroup.add(diyaBase, diyaBowl, diyaFlame);
+  });
+
+  // Front Mandapa Bell Pavilion with Stepped Pyramid Roof at z = +3.2 local (world 0, -40.8)
+  const bellPillarGeo = new THREE.CylinderGeometry(0.22, 0.28, 3.6, 10);
   const bpL = new THREE.Mesh(bellPillarGeo, sandstoneMat);
-  bpL.position.set(-2.0, 2.6, 3.2);
+  bpL.position.set(-2.1, 2.65, 3.2);
   const bpR = new THREE.Mesh(bellPillarGeo, sandstoneMat);
-  bpR.position.set(2.0, 2.6, 3.2);
-  const bellBeam = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.36, 0.6), goldTrimMat);
-  bellBeam.position.set(0, 4.4, 3.2);
+  bpR.position.set(2.1, 2.65, 3.2);
+  const bellBeam = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.36, 0.72), goldTrimMat);
+  bellBeam.position.set(0, 4.48, 3.2);
+  const mandapaCanopy = new THREE.Mesh(new THREE.ConeGeometry(3.5, 1.45, 4), sandstoneMat);
+  mandapaCanopy.rotation.y = Math.PI / 4;
+  mandapaCanopy.scale.set(1.1, 1, 0.65);
+  mandapaCanopy.position.set(0, 5.35, 3.2);
+  const mandapaTip = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), goldTrimMat);
+  mandapaTip.position.set(0, 6.18, 3.2);
 
   const bellPivot = new THREE.Group();
-  bellPivot.position.set(0, 4.2, 3.2);
+  bellPivot.position.set(0, 4.25, 3.2);
   const bellChain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), bronzeMat);
   bellChain.position.y = -0.45;
   const bellBody = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.72, 14, 1, true), bronzeMat);
@@ -1094,11 +1276,33 @@ export function buildAncientVillageWorld(
   bellClapper.position.y = -1.48;
   bellPivot.add(bellChain, bellBody, bellCrown, bellClapper);
 
-  templeGroup.add(plinth, sanctum, shikhara1, shikhara2, kalasha, step1, step2, bpL, bpR, bellBeam, bellPivot);
+  templeGroup.add(
+    plinthLower,
+    plinth,
+    sanctum,
+    cornice,
+    doorwayFrame,
+    doorwayRecess,
+    lintel,
+    innerLamp,
+    shikharaBase,
+    shikhara1,
+    shikhara2,
+    amalaka,
+    kalasha,
+    step1,
+    step2,
+    bpL,
+    bpR,
+    bellBeam,
+    mandapaCanopy,
+    mandapaTip,
+    bellPivot
+  );
   templeGroup.position.set(0, 0, -44);
   scene.add(templeGroup);
-  boxColliders.push({ x: 0, z: -44, halfW: 5.85, halfD: 4.85, rotY: 0 });
-  circleColliders.push({ x: -2.0, z: -40.8, radius: 0.45 }, { x: 2.0, z: -40.8, radius: 0.45 });
+  boxColliders.push({ x: 0, z: -44, halfW: 6.1, halfD: 5.1, rotY: 0 });
+  circleColliders.push({ x: -2.1, z: -40.8, radius: 0.45 }, { x: 2.1, z: -40.8, radius: 0.45 });
 
   // Sacred Water Pond (Kund) beside Ancient Temple (-13, 0, -44) + Floating Lotus Blossoms
   const kundGroup = new THREE.Group();
@@ -1141,9 +1345,38 @@ export function buildAncientVillageWorld(
   circleColliders.push({ x: -13, z: -44, radius: 6.6 });
   disposables.push(waterDiscGeo);
 
-  // Far North: Zone 02 Mystery Forest Exit Gate Magical Seal (0, -68)
+  // Second Scenic Pond: East Sanctuary Mirror Pond (28, 0, -82)
+  const eastPondGroup = new THREE.Group();
+  const eRim = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.58, 8, 30), sandstoneMat);
+  eRim.rotation.x = Math.PI / 2;
+  eRim.position.y = 0.05;
+  const eWaterGeo = new THREE.CircleGeometry(7.2, 36);
+  eWaterGeo.rotateX(-Math.PI / 2);
+  const eWater = new THREE.Mesh(eWaterGeo, waterMat);
+  eWater.position.y = -0.14;
+  eastPondGroup.add(eRim, eWater);
+  [
+    [-2.8, -1.6],
+    [2.6, -2.2],
+    [-1.4, 3.1],
+    [3.1, 1.8],
+    [0.0, -0.4],
+  ].forEach(([lx, lz]) => {
+    const pad = new THREE.Mesh(lotusPadGeo, lotusPadMat);
+    pad.position.set(lx, -0.11, lz);
+    const bloom = new THREE.Mesh(lotusBloomGeo, lotusBloomMat);
+    bloom.scale.set(1.05, 0.72, 1.05);
+    bloom.position.set(lx, -0.02, lz);
+    eastPondGroup.add(pad, bloom);
+  });
+  eastPondGroup.position.set(28, 0, -82);
+  scene.add(eastPondGroup);
+  circleColliders.push({ x: 28, z: -82, radius: 7.3 });
+  disposables.push(eWaterGeo);
+
+  // Far North: Zone 02 Mystery Forest Exit Gate Magical Seal (0, -124)
   const northGateBarrier = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.8, 5.1),
+    new THREE.PlaneGeometry(3.9, 5.3),
     new THREE.MeshStandardMaterial({
       color: initialMissionComplete ? 0x10b981 : 0xef4444,
       emissive: initialMissionComplete ? 0x059669 : 0xdc2626,
@@ -1154,22 +1387,22 @@ export function buildAncientVillageWorld(
       depthWrite: false,
     })
   );
-  northGateBarrier.position.set(0, 2.55, -68);
+  northGateBarrier.position.set(0, 2.65, -124);
   scene.add(northGateBarrier);
 
   const northGateBeacon = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.55, 0),
+    new THREE.OctahedronGeometry(0.62, 0),
     new THREE.MeshStandardMaterial({
       color: initialMissionComplete ? 0x34d399 : 0xf87171,
       emissive: initialMissionComplete ? 0x10b981 : 0xef4444,
       emissiveIntensity: 1.2,
     })
   );
-  northGateBeacon.position.set(0, 7.8, -68);
+  northGateBeacon.position.set(0, 8.2, -124);
   scene.add(northGateBeacon);
 
   // =========================================================================
-  // 6. SEAMLESS VILLAGE BOUNDARY WALL (150m x 150m — TEXTURED CLIFF FACING INWARD)
+  // 6. SEAMLESS MASSIVE VILLAGE BOUNDARY WALL (268m x 268m — ±134m!)
   // =========================================================================
   const rockWallTemplate = assetLoader.getAsset('rock_wall').scene;
   const wallBox = new THREE.Box3().setFromObject(rockWallTemplate);
@@ -1178,32 +1411,31 @@ export function buildAncientVillageWorld(
   const safeSpan = Number.isFinite(wallSize.x) && Number.isFinite(wallSize.z)
     ? Math.max(wallSize.x, wallSize.z, 3.2)
     : 6.0;
-  const wallScale = 1.28;
-  // Optimal overlap (0.72x span, capped 13.5m) cuts boundary tris by 35% with zero gaps
-  const wallSpacing = Math.max(5.5, Math.min(13.5, safeSpan * wallScale * 0.72));
-  const halfBound = 72.5;
+  const wallScale = 1.68;
+  const wallSpacing = Math.max(8.8, Math.min(18.5, safeSpan * wallScale * 0.78));
+  const halfBound = 134;
   const wallRotOffset = (wallSize.z > wallSize.x ? Math.PI / 2 : 0) + Math.PI;
 
   // Low stone plinth beneath rock wall segments so terrain slopes never leave gaps
   const addWallBase = (len: number, x: number, z: number, rotY: number) => {
-    const baseGeo = new THREE.BoxGeometry(len, 1.15, 2.1);
+    const baseGeo = new THREE.BoxGeometry(len, 1.25, 2.2);
     const baseMesh = new THREE.Mesh(baseGeo, sandstoneMat);
-    baseMesh.position.set(x, 0.5, z);
+    baseMesh.position.set(x, 0.55, z);
     baseMesh.rotation.y = rotY;
     baseMesh.receiveShadow = true;
     scene.add(baseMesh);
     disposables.push(baseGeo);
   };
-  addWallBase(147, -halfBound, 0, Math.PI / 2);
-  addWallBase(147, halfBound, 0, Math.PI / 2);
-  addWallBase(65, -40.5, -halfBound, 0);
-  addWallBase(65, 40.5, -halfBound, 0);
-  addWallBase(65, -40.5, halfBound, 0);
-  addWallBase(65, 40.5, halfBound, 0);
+  addWallBase(270, -halfBound, 0, Math.PI / 2);
+  addWallBase(270, halfBound, 0, Math.PI / 2);
+  addWallBase(126, -71, -halfBound, 0);
+  addWallBase(126, 71, -halfBound, 0);
+  addWallBase(126, -71, halfBound, 0);
+  addWallBase(126, 71, halfBound, 0);
 
   // 4 Corner Stone Bastions
-  const bastionGeo = new THREE.BoxGeometry(4.4, 5.2, 4.4);
-  const bastionCapGeo = new THREE.ConeGeometry(3.4, 1.8, 4);
+  const bastionGeo = new THREE.BoxGeometry(5.2, 6.4, 5.2);
+  const bastionCapGeo = new THREE.ConeGeometry(4.1, 2.2, 4);
   disposables.push(bastionGeo, bastionCapGeo);
   [
     [-halfBound, -halfBound],
@@ -1213,20 +1445,20 @@ export function buildAncientVillageWorld(
   ].forEach(([bx, bz]) => {
     const bg = new THREE.Group();
     const tower = new THREE.Mesh(bastionGeo, darkStoneMat);
-    tower.position.y = 2.6;
+    tower.position.y = 3.2;
     const cap = new THREE.Mesh(bastionCapGeo, sandstoneMat);
     cap.rotation.y = Math.PI / 4;
-    cap.position.y = 6.1;
+    cap.position.y = 7.4;
     bg.add(tower, cap);
     bg.position.set(bx, 0, bz);
     scene.add(bg);
-    boxColliders.push({ x: bx, z: bz, halfW: 2.35, halfD: 2.35, rotY: 0 });
+    boxColliders.push({ x: bx, z: bz, halfW: 2.75, halfD: 2.75, rotY: 0 });
   });
 
   const wallMatrices: THREE.Matrix4[] = [];
   const pushWallMatrix = (wx: number, wz: number, rotY: number) => {
-    const randScale = 0.98 + Math.abs(Math.sin(wx * 0.31 + wz * 0.17)) * 0.12;
-    const randHeight = 0.9 + Math.abs(Math.cos(wx * 0.23 - wz * 0.19)) * 0.24;
+    const randScale = 0.98 + Math.abs(Math.sin(wx * 0.31 + wz * 0.17)) * 0.14;
+    const randHeight = 0.94 + Math.abs(Math.cos(wx * 0.23 - wz * 0.19)) * 0.26;
     matDummy.position.set(wx, groundHeightAt(wx, wz) - 0.14, wz);
     matDummy.rotation.set(0, rotY + wallRotOffset + Math.sin(wx + wz) * 0.03, 0);
     matDummy.scale.set(wallScale * randScale, wallScale * randHeight, wallScale * randScale);
@@ -1234,16 +1466,25 @@ export function buildAncientVillageWorld(
     wallMatrices.push(matDummy.matrix.clone());
   };
 
-  for (let t = -halfBound + 3; t <= halfBound - 3; t += wallSpacing) {
-    if (Math.abs(t) > 7.8) pushWallMatrix(t, -halfBound, 0);
-    if (Math.abs(t) > 7.8) pushWallMatrix(t, halfBound, Math.PI);
+  for (let t = -halfBound + 4; t <= halfBound - 4; t += wallSpacing) {
+    if (Math.abs(t) > 8.2) pushWallMatrix(t, -halfBound, 0);
+    if (Math.abs(t) > 8.2) pushWallMatrix(t, halfBound, Math.PI);
     pushWallMatrix(-halfBound, t, Math.PI / 2);
     pushWallMatrix(halfBound, t, -Math.PI / 2);
   }
-  createInstancedFromTemplate(rockWallTemplate, wallMatrices, scene, disposables, false);
+  createInstancedFromTemplate(
+    rockWallTemplate,
+    wallMatrices,
+    scene,
+    disposables,
+    false,
+    lodEntries,
+    maxLodDist + 55,
+    68
+  );
 
   // =========================================================================
-  // 7. ROADSIDE PICTISH SYMBOL STONES (INSTANCED)
+  // 7. ROADSIDE PICTISH SYMBOL STONES (INSTANCED ACROSS FULL VILLAGE)
   // =========================================================================
   const stoneTemplate = assetLoader.getAsset('symbol_stone').scene;
   const stoneCoords: [number, number, number][] = [
@@ -1255,6 +1496,15 @@ export function buildAncientVillageWorld(
     [5.8, -20, -0.15],
     [-16, -5.2, 1.5],
     [16, 5.2, -1.5],
+    // Outer grand avenue & boulevard stones
+    [-5.8, 92, 0.25],
+    [5.8, 92, -0.25],
+    [-5.8, -88, 0.2],
+    [5.8, -88, -0.2],
+    [-64, -5.2, 1.4],
+    [64, 5.2, -1.4],
+    [-74, -58, 0.4],
+    [74, 58, -0.4],
   ];
   const stoneMatrices: THREE.Matrix4[] = [];
   stoneCoords.forEach(([sx, sz, rot]) => {
@@ -1263,12 +1513,21 @@ export function buildAncientVillageWorld(
     matDummy.scale.setScalar(1);
     matDummy.updateMatrix();
     stoneMatrices.push(matDummy.matrix.clone());
-    circleColliders.push({ x: sx, z: sz, radius: 1.45 });
+    circleColliders.push({ x: sx, z: sz, radius: 0.72 });
   });
-  createInstancedFromTemplate(stoneTemplate, stoneMatrices, scene, disposables, false);
+  createInstancedFromTemplate(
+    stoneTemplate,
+    stoneMatrices,
+    scene,
+    disposables,
+    false,
+    lodEntries,
+    maxLodDist,
+    72
+  );
 
   // =========================================================================
-  // 7B. SCATTERED GROUND ROCK PILES & SACRED PINK CRYSTALS (INSTANCED FOR 60 FPS)
+  // 7B. SCATTERED GROUND ROCK PILES & SACRED PINK CRYSTALS (SPATIALLY CHUNKED)
   // =========================================================================
   const rockPileCoords: [number, number, number, number][] = [
     [-7.4, 52, 0.3, 1.15],
@@ -1285,8 +1544,15 @@ export function buildAncientVillageWorld(
     [14, 29, -1.2, 1.05],
     [-46, 6, 0.6, 1.2],
     [47, -2, -0.7, 1.15],
-    [-55, -36, 1.4, 1.25],
-    [54, 41, -1.5, 1.2],
+    [-12, 108, 0.5, 1.3],
+    [12, 108, -0.5, 1.25],
+    [-88, 86, 1.1, 1.35],
+    [88, 86, -1.1, 1.35],
+    [-88, -86, 0.8, 1.4],
+    [88, -86, -0.8, 1.35],
+    [38, -86, 0.3, 1.15],
+    [-12, -116, 0.9, 1.3],
+    [12, -116, -0.9, 1.3],
   ];
   const rockMatrices: THREE.Matrix4[] = [];
   rockPileCoords.forEach(([rx, rz, rot, sc]) => {
@@ -1295,9 +1561,18 @@ export function buildAncientVillageWorld(
     matDummy.scale.setScalar(sc);
     matDummy.updateMatrix();
     rockMatrices.push(matDummy.matrix.clone());
-    circleColliders.push({ x: rx, z: rz, radius: 0.95 * sc });
+    circleColliders.push({ x: rx, z: rz, radius: 0.62 * sc });
   });
-  createInstancedFromTemplate(assetLoader.getAsset('rock_pile').scene, rockMatrices, scene, disposables, false);
+  createInstancedFromTemplate(
+    assetLoader.getAsset('rock_pile').scene,
+    rockMatrices,
+    scene,
+    disposables,
+    false,
+    lodEntries,
+    maxLodDist,
+    72
+  );
 
   const pinkCrystalCoords: [number, number, number, number][] = [
     [-20.2, -41.5, 0.4, 1.15],
@@ -1310,10 +1585,14 @@ export function buildAncientVillageWorld(
     [13.5, -10.5, -0.4, 0.9],
     [-12.8, 35.5, 0.7, 1.1],
     [13.2, 35.5, -0.7, 1.1],
-    [-49, -22, 1.5, 1.2],
-    [49, -24, -1.1, 1.2],
-    [-50, 30, 0.2, 1.15],
-    [50, 30, -0.2, 1.15],
+    [-95, -8, 0.4, 1.25],
+    [-95, 10, -0.5, 1.2],
+    [22, -74, 0.6, 1.15],
+    [36, -74, -0.8, 1.2],
+    [-14, -110, 0.3, 1.25],
+    [14, -110, -0.3, 1.25],
+    [-46, 86, 1.1, 1.2],
+    [46, 86, -1.1, 1.2],
   ];
   const crystalMatrices: THREE.Matrix4[] = [];
   pinkCrystalCoords.forEach(([cx, cz, rot, sc]) => {
@@ -1322,9 +1601,18 @@ export function buildAncientVillageWorld(
     matDummy.scale.setScalar(sc);
     matDummy.updateMatrix();
     crystalMatrices.push(matDummy.matrix.clone());
-    circleColliders.push({ x: cx, z: cz, radius: 0.85 * sc });
+    circleColliders.push({ x: cx, z: cz, radius: 0.56 * sc });
   });
-  createInstancedFromTemplate(assetLoader.getAsset('pink_crystal').scene, crystalMatrices, scene, disposables, false);
+  createInstancedFromTemplate(
+    assetLoader.getAsset('pink_crystal').scene,
+    crystalMatrices,
+    scene,
+    disposables,
+    false,
+    lodEntries,
+    maxLodDist,
+    72
+  );
 
   // =========================================================================
   // 8. MEDIEVAL WOODEN CARTS (INSTANCED) & ANIMATED COW + HAND CART LOOP
@@ -1334,6 +1622,11 @@ export function buildAncientVillageWorld(
     [25, 14, -0.8],
     [-21, -20, 0.6],
     [11, 10, 2.2],
+    [82, 14, -0.5],
+    [90, -14, 1.1],
+    [-16, 86, 0.3],
+    [-76, 16, -1.2],
+    [20, -74, 2.4],
   ];
   const cartMatrices: THREE.Matrix4[] = [];
   parkedCarts.forEach(([cx, cz, rot]) => {
@@ -1342,9 +1635,18 @@ export function buildAncientVillageWorld(
     matDummy.scale.setScalar(1);
     matDummy.updateMatrix();
     cartMatrices.push(matDummy.matrix.clone());
-    circleColliders.push({ x: cx, z: cz, radius: 1.45 });
+    circleColliders.push({ x: cx, z: cz, radius: 1.12 });
   });
-  createInstancedFromTemplate(woodenCartTemplate, cartMatrices, scene, disposables, false);
+  createInstancedFromTemplate(
+    woodenCartTemplate,
+    cartMatrices,
+    scene,
+    disposables,
+    false,
+    lodEntries,
+    maxLodDist,
+    72
+  );
 
   // Moving Cow pulling Animated Hand Cart on closed village road loop
   const cowAsset = assetLoader.getAsset('cow');
@@ -1400,26 +1702,34 @@ export function buildAncientVillageWorld(
   const cartWheelsBone = null;
   const cartBodyBone = null;
 
-  // Grazing Cow #2 peacefully near Ashram (-28, 0, -22)
-  const grazingCow = cloneForWorld(cowAsset.scene, true, false);
-  grazingCow.position.set(-28, groundHeightAt(-28, -22), -22);
-  grazingCow.rotation.y = 0.9;
-  scene.add(grazingCow);
-  circleColliders.push({ x: -28, z: -22, radius: 1.15 });
-  if (cowAsset.animations.length > 0) {
-    const mixer = new THREE.AnimationMixer(grazingCow);
-    const clip =
-      THREE.AnimationClip.findByName(cowAsset.animations, 'Animation') ?? cowAsset.animations[0];
-    const act = mixer.clipAction(clip);
-    act.timeScale = 0.55;
-    act.play();
-    cowMixers.push({ mixer, root: grazingCow, isCartPuller: false });
-  }
+  // Grazing Cows peacefully near Ashram & East Artisan Farmstead Pasture
+  const grazingCowSpots: [number, number, number, number][] = [
+    [-28, -22, 0.9, 0.55],
+    [96, 18, -1.2, 0.52],
+    [103, 12, 2.1, 0.48],
+  ];
+  grazingCowSpots.forEach(([gx, gz, gRot, gSpeed]) => {
+    const gCow = cloneForWorld(cowAsset.scene, true, false);
+    gCow.position.set(gx, groundHeightAt(gx, gz), gz);
+    gCow.rotation.y = gRot;
+    scene.add(gCow);
+    circleColliders.push({ x: gx, z: gz, radius: 1.15 });
+    if (cowAsset.animations.length > 0) {
+      const mixer = new THREE.AnimationMixer(gCow);
+      const clip =
+        THREE.AnimationClip.findByName(cowAsset.animations, 'Animation') ?? cowAsset.animations[0];
+      const act = mixer.clipAction(clip);
+      act.timeScale = gSpeed;
+      act.play();
+      cowMixers.push({ mixer, root: gCow, isCartPuller: false });
+    }
+  });
 
   // =========================================================================
-  // 9. TREES (INSTANCED EMERALD, ANCIENT, PINK & ASPEN) & LUSH YARD GRASS
+  // 9. TREES (46 SPATIALLY CHUNKED & FRUSTUM-CULLED TREES) & LUSH YARD GRASS
   // =========================================================================
   const treeSpots: { key: string; x: number; z: number; scale: number }[] = [
+    // Inner Mandapa, Ashram, Kund & Courtyard
     { key: 'tree_pink', x: -18, z: -28, scale: 1.12 },
     { key: 'tree_ancient', x: -23, z: -44, scale: 1.15 },
     { key: 'tree_emerald', x: 16, z: -40, scale: 1.08 },
@@ -1434,14 +1744,50 @@ export function buildAncientVillageWorld(
     { key: 'tree_pink', x: 22, z: -58, scale: 1.2 },
     { key: 'tree_ancient', x: -58, z: -56, scale: 1.22 },
     { key: 'tree_emerald', x: 58, z: -56, scale: 1.18 },
-    { key: 'tree_pink', x: -58, z: 54, scale: 1.18 },
-    { key: 'tree_ancient', x: 58, z: 54, scale: 1.2 },
     { key: 'tree_emerald', x: -34, z: 5, scale: 1.08 },
     { key: 'tree_aspen', x: 38, z: -38, scale: 1.15 },
+
+    // South Heritage Residential Quarter & Fountain Plaza
+    { key: 'tree_emerald', x: -16, z: 68, scale: 1.16 },
+    { key: 'tree_pink', x: 16, z: 68, scale: 1.16 },
+    { key: 'tree_aspen', x: -15, z: 96, scale: 1.2 },
+    { key: 'tree_emerald', x: 15, z: 96, scale: 1.2 },
+    { key: 'tree_ancient', x: -46, z: 98, scale: 1.24 },
+    { key: 'tree_ancient', x: 46, z: 98, scale: 1.24 },
+    { key: 'tree_pink', x: -84, z: 102, scale: 1.22 },
+    { key: 'tree_emerald', x: 84, z: 102, scale: 1.22 },
+
+    // West Sakura Botanical Grove & Lotus Pavilion
+    { key: 'tree_pink', x: -96, z: -14, scale: 1.24 },
+    { key: 'tree_pink', x: -96, z: 14, scale: 1.24 },
+    { key: 'tree_pink', x: -74, z: -18, scale: 1.18 },
+    { key: 'tree_pink', x: -74, z: 18, scale: 1.18 },
+    { key: 'tree_ancient', x: -110, z: -36, scale: 1.28 },
+    { key: 'tree_pink', x: -110, z: 36, scale: 1.25 },
+    { key: 'tree_emerald', x: -116, z: 0, scale: 1.22 },
+
+    // East Artisan Bazaar, Orchard & Farmstead Pasture
+    { key: 'tree_aspen', x: 70, z: -22, scale: 1.18 },
+    { key: 'tree_emerald', x: 70, z: 22, scale: 1.18 },
+    { key: 'tree_ancient', x: 108, z: -32, scale: 1.26 },
+    { key: 'tree_emerald', x: 108, z: 32, scale: 1.24 },
+    { key: 'tree_aspen', x: 118, z: -6, scale: 1.22 },
+    { key: 'tree_pink', x: 96, z: -64, scale: 1.22 },
+    { key: 'tree_aspen', x: 96, z: 64, scale: 1.22 },
+
+    // North Temple Forest Sanctuary & East Sanctuary Mirror Pond
+    { key: 'tree_ancient', x: -18, z: -88, scale: 1.25 },
+    { key: 'tree_pink', x: 14, z: -92, scale: 1.22 },
+    { key: 'tree_emerald', x: 44, z: -84, scale: 1.22 },
+    { key: 'tree_ancient', x: -48, z: -96, scale: 1.28 },
+    { key: 'tree_pink', x: -18, z: -114, scale: 1.22 },
+    { key: 'tree_emerald', x: 18, z: -114, scale: 1.22 },
+    { key: 'tree_ancient', x: -92, z: -102, scale: 1.28 },
+    { key: 'tree_emerald', x: 92, z: -102, scale: 1.26 },
   ];
 
   const treeMatricesByKey: Record<string, THREE.Matrix4[]> = {};
-  const treeShadowGeo = new THREE.CircleGeometry(2.6, 16);
+  const treeShadowGeo = new THREE.CircleGeometry(2.6, 14);
   treeShadowGeo.rotateX(-Math.PI / 2);
   const treeShadowMat = new THREE.MeshBasicMaterial({
     color: 0x09160a,
@@ -1468,10 +1814,10 @@ export function buildAncientVillageWorld(
 
     const colRadius =
       ts.key === 'tree_ancient'
-        ? 1.3
+        ? 0.78
         : ts.key === 'tree_emerald' || ts.key === 'tree_pink'
-          ? 1.12
-          : 0.95;
+          ? 0.66
+          : 0.56;
     circleColliders.push({ x: ts.x, z: ts.z, radius: colRadius });
   });
   treeShadowInst.instanceMatrix.needsUpdate = true;
@@ -1480,7 +1826,16 @@ export function buildAncientVillageWorld(
   disposables.push(treeShadowGeo, treeShadowMat, treeShadowInst);
 
   Object.entries(treeMatricesByKey).forEach(([key, mats]) => {
-    createInstancedFromTemplate(assetLoader.getAsset(key).scene, mats, scene, disposables, false);
+    createInstancedFromTemplate(
+      assetLoader.getAsset(key).scene,
+      mats,
+      scene,
+      disposables,
+      false,
+      lodEntries,
+      maxLodDist + 30,
+      72
+    );
   });
 
   // Instanced Real Textured 3D GLB Yard Grass Clumps with subtle GPU wind sway
@@ -1523,7 +1878,20 @@ export function buildAncientVillageWorld(
   };
   grassMat.customProgramCacheKey = () => 'mindverse-grass-sway-v4';
 
-  const grassCount = quality === 'low' ? 140 : quality === 'medium' ? 230 : 320;
+  const isClearRoadOrWater = (px: number, pz: number): boolean => {
+    if (Math.abs(px) < 5.6 || Math.abs(pz) < 5.6) return true;
+    if (Math.abs(Math.abs(px) - 78) < 4.8 && Math.abs(pz) < 84) return true;
+    if (Math.abs(Math.abs(pz) - 78) < 4.8 && Math.abs(px) < 84) return true;
+    if (Math.hypot(px, pz) < 13.8) return true;
+    if (Math.hypot(px, pz - 78) < 12.2) return true; // South Fountain Plaza
+    if (Math.hypot(px + 86, pz) < 10.5) return true; // West Sakura Pavilion
+    if (Math.hypot(px - 86, pz) < 10.5) return true; // East Artisan Bazaar
+    if (Math.hypot(px + 13, pz + 44) < 8.6) return true; // Sacred Kund
+    if (Math.hypot(px - 28, pz + 82) < 9.5) return true; // East Sanctuary Mirror Pond
+    return false;
+  };
+
+  const grassCount = quality === 'low' ? 200 : quality === 'medium' ? 320 : 460;
   const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
   grassInst.receiveShadow = false;
   const dummy = new THREE.Object3D();
@@ -1532,15 +1900,13 @@ export function buildAncientVillageWorld(
   let attempt = 0;
   while (placedGrass < grassCount && attempt < grassCount * 6) {
     attempt++;
-    const gx = (Math.sin(attempt * 12.9898) * 0.5 + (Math.random() - 0.5) * 0.5) * 122;
-    const gz = (Math.cos(attempt * 78.233) * 0.5 + (Math.random() - 0.5) * 0.5) * 122;
-    if (Math.abs(gx) < 5.6 || Math.abs(gz) < 5.6) continue;
-    if (Math.hypot(gx, gz) < 13.5) continue;
-    if (Math.hypot(gx + 13, gz + 44) < 8.4) continue;
+    const gx = (Math.sin(attempt * 12.9898) * 0.5 + (Math.random() - 0.5) * 0.5) * 244;
+    const gz = (Math.cos(attempt * 78.233) * 0.5 + (Math.random() - 0.5) * 0.5) * 244;
+    if (isClearRoadOrWater(gx, gz)) continue;
 
     dummy.position.set(gx, groundHeightAt(gx, gz), gz);
     dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
-    const sc = 0.52 + Math.random() * 0.36;
+    const sc = 0.55 + Math.random() * 0.38;
     dummy.scale.set(sc, sc * (0.85 + Math.random() * 0.3), sc);
     dummy.updateMatrix();
     grassInst.setMatrixAt(placedGrass, dummy.matrix);
@@ -1588,20 +1954,17 @@ export function buildAncientVillageWorld(
     roughness: 0.42,
   });
 
-  const flowerCount = quality === 'low' ? 60 : quality === 'medium' ? 110 : 160;
+  const flowerCount = quality === 'low' ? 95 : quality === 'medium' ? 165 : 240;
   const stemInst = new THREE.InstancedMesh(stemGeo, stemMat, flowerCount);
   const flowerInst = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount);
   let placedFlowers = 0;
-  for (let i = 0; i < flowerCount * 4 && placedFlowers < flowerCount; i++) {
-    // Cluster monkshood gently around meadow edges, pond, ashram, and knowledge house
-    const fx = (Math.random() - 0.5) * 116;
-    const fz = (Math.random() - 0.5) * 116;
-    if (Math.abs(fx) < 6.0 || Math.abs(fz) < 6.0) continue;
-    if (Math.hypot(fx, fz) < 14.0) continue;
-    if (Math.hypot(fx + 13, fz + 44) < 8.4) continue;
+  for (let i = 0; i < flowerCount * 5 && placedFlowers < flowerCount; i++) {
+    const fx = (Math.random() - 0.5) * 240;
+    const fz = (Math.random() - 0.5) * 240;
+    if (isClearRoadOrWater(fx, fz)) continue;
     dummy.position.set(fx, groundHeightAt(fx, fz), fz);
     dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
-    const s = 0.72 + Math.random() * 0.45;
+    const s = 0.72 + Math.random() * 0.48;
     dummy.scale.set(s, s, s);
     dummy.updateMatrix();
     stemInst.setMatrixAt(placedFlowers, dummy.matrix);
@@ -1620,16 +1983,21 @@ export function buildAncientVillageWorld(
   scene.add(stemInst, flowerInst);
   disposables.push(stemGeo, stemMat, stemInst, flowerGeo, flowerMat, flowerInst);
 
-  // Instanced River Pebbles around Sacred Pond (Kund)
-  const pebbleCount = 70;
+  // Instanced River Pebbles around BOTH Sacred Kund (-13, -44) & East Mirror Pond (28, -82)
+  const pebbleCount = 130;
   const pebbleGeo = new THREE.DodecahedronGeometry(0.24, 0);
   const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.75 });
   const pebbleInst = new THREE.InstancedMesh(pebbleGeo, pebbleMat, pebbleCount);
   for (let i = 0; i < pebbleCount; i++) {
-    const ang = (i / pebbleCount) * Math.PI * 2 + Math.random() * 0.2;
-    const rad = 6.9 + Math.random() * 1.4;
-    const px = -13 + Math.cos(ang) * rad;
-    const pz = -44 + Math.sin(ang) * rad;
+    const isEastPond = i >= 70;
+    const localIdx = isEastPond ? i - 70 : i;
+    const localTotal = isEastPond ? 60 : 70;
+    const ang = (localIdx / localTotal) * Math.PI * 2 + Math.random() * 0.2;
+    const rad = (isEastPond ? 7.6 : 6.9) + Math.random() * 1.4;
+    const cx = isEastPond ? 28 : -13;
+    const cz = isEastPond ? -82 : -44;
+    const px = cx + Math.cos(ang) * rad;
+    const pz = cz + Math.sin(ang) * rad;
     dummy.position.set(px, groundHeightAt(px, pz) + 0.04, pz);
     dummy.rotation.set(Math.random(), Math.random(), Math.random());
     dummy.scale.set(0.8 + Math.random() * 0.8, 0.45 + Math.random() * 0.3, 0.8 + Math.random() * 0.8);
@@ -1648,13 +2016,13 @@ export function buildAncientVillageWorld(
   // 10. ATMOSPHERIC GOLDEN POLLEN & SAKURA PETAL MOTES (1 GPU DRAW CALL)
   // =========================================================================
   const particleUniforms = { uTime: { value: 0 } };
-  const moteCount = quality === 'low' ? 75 : quality === 'medium' ? 120 : 165;
+  const moteCount = quality === 'low' ? 105 : quality === 'medium' ? 170 : 235;
   const motePositions = new Float32Array(moteCount * 3);
   const moteSeeds = new Float32Array(moteCount * 2);
   for (let i = 0; i < moteCount; i++) {
-    motePositions[i * 3] = (Math.random() - 0.5) * 116;
-    motePositions[i * 3 + 1] = 1.2 + Math.random() * 5.2;
-    motePositions[i * 3 + 2] = (Math.random() - 0.5) * 116;
+    motePositions[i * 3] = (Math.random() - 0.5) * 240;
+    motePositions[i * 3 + 1] = 1.2 + Math.random() * 5.6;
+    motePositions[i * 3 + 2] = (Math.random() - 0.5) * 240;
     moteSeeds[i * 2] = Math.random() * Math.PI * 2;
     moteSeeds[i * 2 + 1] = i % 3 === 0 ? 1.0 : 0.0; // Mix of sakura pink & sunlit gold motes
   }
@@ -1778,6 +2146,24 @@ export function buildAncientVillageWorld(
   scene.add(questBeaconGroup);
   disposables.push(beamGeo, beamMat, ringGeo, ringMat, crystalGeo, crystalMat);
 
+  // =========================================================================
+  // 13. AAA VILLAGE ARCHITECTURE, MOUNTAIN SKYLINE, GOD-RAYS & LIVING WILDLIFE
+  // =========================================================================
+  const villageAtmosphere = buildVillageDecorations({
+    scene,
+    quality,
+    isSoftwareGl,
+    maxAnisotropy,
+    sandstoneMat,
+    darkStoneMat,
+    goldTrimMat,
+    bronzeMat,
+    crystalGlassMat,
+    flameMat,
+    colliders,
+    lanternCoords,
+  });
+
   // Free temporary GLB template caches now that scene instantiation is complete!
   assetLoader.disposeTemplates();
 
@@ -1814,7 +2200,9 @@ export function buildAncientVillageWorld(
     questBeaconGroup,
     questBeaconRing,
     questBeaconCrystal,
+    villageAtmosphere,
     dispose: () => {
+      villageAtmosphere.dispose();
       disposables.forEach((d) => d.dispose());
     },
   };

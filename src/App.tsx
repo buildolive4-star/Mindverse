@@ -568,7 +568,7 @@ function MindVerseApp() {
             />
           )}
 
-          {/* Bottom-Left Virtual Joystick + Bottom-Right Jump/Interact + Right Look */}
+          {/* Bottom-Left Virtual Joystick + Bottom-Right Jump/Interact + Right Look & Pinch Zoom */}
           {!showIntroOverlay && activeModal === 'none' && (
             <MobileControls
               interactionTarget={interactionTarget}
@@ -576,12 +576,13 @@ function MindVerseApp() {
               onToggleSprint={handleToggleSprint}
               onJoystickMove={(x, y) => engineRef.current?.setJoystickVector(x, y)}
               onCameraDrag={(dx, dy) => engineRef.current?.addCameraOrbitDelta(dx, dy)}
+              onCameraZoom={(delta) => engineRef.current?.zoomCamera(delta)}
               onJump={() => engineRef.current?.triggerJump()}
               onInteract={() => engineRef.current?.triggerInteract()}
             />
           )}
 
-          {/* Modals: Dialogue, Knowledge Book, Bag, Map, Pause, Victory */}
+          {/* Modals: Dialogue, Knowledge Book, Bag, Map (+ Fast Travel), Pause, Victory */}
           <GameModals
             activeModal={activeModal}
             activeNpc={activeNpc}
@@ -600,6 +601,11 @@ function MindVerseApp() {
             onToggleMute={handleToggleMute}
             onResetProgress={handleResetProgress}
             onReturnToTitle={handleReturnToTitle}
+            onFastTravel={(x, z, name) => {
+              engineRef.current?.teleportTo(x, z);
+              setActiveModal('none');
+              showToast(`Fast traveled to ${name}`);
+            }}
           />
 
           {/* Study Slide Viewer Modal */}

@@ -21,13 +21,12 @@ function yieldToMain(): Promise<void> {
 
 function getMaxTextureDim(spec: GlbAssetSpec, quality: GraphicsQuality): number {
   if (spec.isHero || spec.category === 'npc') {
+    return quality === 'low' ? 1024 : 1024;
+  }
+  if (spec.category === 'house' || spec.category === 'cow' || spec.category === 'cart' || spec.category === 'gate') {
     return quality === 'low' ? 768 : 1024;
   }
-  if (spec.category === 'house' || spec.category === 'cow' || spec.category === 'cart') {
-    return quality === 'low' ? 512 : 1024;
-  }
   if (quality === 'low') return 512;
-  if (quality === 'medium') return 768;
   return 1024;
 }
 
@@ -153,7 +152,7 @@ function downscaleTexture(
   resized.generateMipmaps = true;
   resized.minFilter = THREE.LinearMipmapLinearFilter;
   resized.magFilter = THREE.LinearFilter;
-  resized.anisotropy = 4;
+  resized.anisotropy = 8;
   resized.needsUpdate = true;
 
   return resized;
@@ -332,8 +331,8 @@ function optimizeMaterialsInObject(root: THREE.Object3D, maxTexDim: number, asse
         std.envMapIntensity = 0.55;
       }
 
-      // Ensure anisotropic sharpness on untouched textures as well
-      if (std.map) std.map.anisotropy = Math.max(std.map.anisotropy || 1, 4);
+      // Ensure crisp anisotropic sharpness on untouched textures as well
+      if (std.map) std.map.anisotropy = Math.max(std.map.anisotropy || 1, 8);
       std.needsUpdate = true;
     });
   });

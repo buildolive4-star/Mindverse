@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#1e3a8a"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#050814"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="50%" stop-color="#e6b84d"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#312e81"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <circle cx="256" cy="240" r="168" fill="none" stroke="url(#gold)" stroke-width="14" opacity="0.9"/>
+  <circle cx="256" cy="240" r="142" fill="none" stroke="#60a5fa" stroke-width="4" opacity="0.5"/>
+  <path d="M256 116 C256 116 176 218 176 274 C176 318 212 354 256 354 C300 354 336 318 336 274 C336 218 256 116 256 116 Z" fill="url(#drop)" stroke="url(#gold)" stroke-width="10"/>
+  <circle cx="256" cy="276" r="24" fill="#fef08a"/>
+  <text x="256" y="454" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="48" letter-spacing="6" fill="url(#gold)">MINDVERSE</text>
+</svg>

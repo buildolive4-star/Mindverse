@@ -62,9 +62,15 @@ export const SplashMenu: React.FC<SplashMenuProps> = ({
   ];
 
   return (
-    <div className="relative w-full h-full bg-[#03091D] text-[#F5ECD8] flex flex-col justify-between overflow-y-auto overflow-x-hidden mv-scroll">
+    <div
+      className="relative w-full h-[100dvh] bg-[#03091D] text-[#F5ECD8] flex flex-col justify-between overflow-y-auto overflow-x-hidden mv-scroll"
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+      }}
+    >
       {/* Cosmic Hero Illustration Backdrop (Top Portion Framed Seamlessly into Midnight Sapphire) */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[44vh] min-h-[250px] max-h-[400px] overflow-hidden">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[40vh] min-h-[210px] max-h-[380px] overflow-hidden">
         <img
           src={INTRO_ARTWORK}
           alt="MindVerse Cosmic Materia Medica Artwork"
@@ -109,7 +115,7 @@ export const SplashMenu: React.FC<SplashMenuProps> = ({
       </div>
 
       {/* Top Header Bar: Golden Brain Crest + Title + Circular Settings & Bell Controls */}
-      <header className="relative z-20 w-full max-w-xl mx-auto px-4 pt-3.5 sm:pt-5 flex items-center justify-between gap-2">
+      <header className="relative z-20 w-full max-w-xl mx-auto px-4 pt-3 sm:pt-5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-full bg-[#091536]/85 border border-[#E6B84D]/55 flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(230,184,77,0.28)]">
             <svg viewBox="0 0 36 36" className="w-5 h-5" aria-hidden="true">
@@ -156,7 +162,7 @@ export const SplashMenu: React.FC<SplashMenuProps> = ({
       </header>
 
       {/* Main Centered RPG Title & Controls Stack */}
-      <main className="relative z-10 w-full max-w-md mx-auto px-5 pt-[16vh] sm:pt-[18vh] pb-5 flex flex-col items-center text-center my-auto mv-fade-up">
+      <main className="relative z-10 w-full max-w-md mx-auto px-4 sm:px-5 pt-[11vh] sm:pt-[16vh] pb-5 flex flex-col items-center text-center my-auto mv-fade-up">
         {/* Glowing Golden-Ringed Sapphire Droplet Crest */}
         <div className="relative w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full bg-[#07112D] border-2 border-[#F6C953] flex items-center justify-center shadow-[0_0_32px_rgba(246,201,83,0.48),inset_0_0_14px_rgba(246,201,83,0.28)]">
           <div className="absolute inset-1 rounded-full border border-[#FFE89E]/45" />
