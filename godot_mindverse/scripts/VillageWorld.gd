@@ -15,6 +15,9 @@ extends Node3D
 var _current_interact: Dictionary = {}
 var _autosave_timer: float = 0.0
 var _ashram_prompted_once: bool = false
+var _fps_check_timer: float = 0.0
+var _target_render_scale: float = 1.0
+var _current_render_scale: float = 1.0
 
 
 func _ready() -> void:
@@ -46,6 +49,19 @@ func _process(delta: float) -> void:
 
 	if ui.is_modal_open():
 		return
+
+	# Dynamic Auto-FPS Governor: preserves full crisp 1.0 resolution unless FPS dips below 45
+	_fps_check_timer += delta
+	if _fps_check_timer >= 2.0:
+		_fps_check_timer = 0.0
+		var fps := Engine.get_frames_per_second()
+		var vp := get_viewport()
+		if fps > 0 and fps < 45 and _current_render_scale > 0.85:
+			_current_render_scale = maxf(0.85, _current_render_scale - 0.05)
+			vp.scaling_3d_scale = _current_render_scale
+		elif fps >= 55 and _current_render_scale < _target_render_scale - 0.01:
+			_current_render_scale = minf(_target_render_scale, _current_render_scale + 0.05)
+			vp.scaling_3d_scale = _current_render_scale
 
 	# Keyboard E shortcut for Interact on desktop testing
 	if Input.is_action_just_pressed("ui_accept") and not _current_interact.is_empty():
@@ -229,25 +245,31 @@ func _on_fast_travel_requested(world_pos: Vector3, landmark_name: String) -> voi
 
 func _apply_quality_preset(preset: String) -> void:
 	var vp := get_viewport()
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	if preset == "low":
 		sun_light.shadow_enabled = false
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = false
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.scaling_3d_scale = 0.80
+		_target_render_scale = 0.88
 	elif preset == "high":
 		sun_light.shadow_enabled = true
-		sun_light.directional_shadow_max_distance = 115.0
+		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun_light.directional_shadow_max_distance = 125.0
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = true
-			world_env.environment.glow_intensity = 0.45
+			world_env.environment.glow_intensity = 0.48
 		vp.msaa_3d = Viewport.MSAA_2X
-		vp.scaling_3d_scale = 1.0
+		_target_render_scale = 1.0
 	else:
-		# Balanced default — locked smooth 60 FPS on Android phones
+		# Balanced default — crisp full-res FXAA + 2-split soft sun shadows + subtle bloom at 60 FPS
 		sun_light.shadow_enabled = true
-		sun_light.directional_shadow_max_distance = 75.0
+		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun_light.directional_shadow_max_distance = 90.0
 		if world_env != null and world_env.environment != null:
-			world_env.environment.glow_enabled = false
+			world_env.environment.glow_enabled = true
+			world_env.environment.glow_intensity = 0.35
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.scaling_3d_scale = 0.90
+		_target_render_scale = 1.0
+	_current_render_scale = _target_render_scale
+	vp.scaling_3d_scale = _current_render_scale

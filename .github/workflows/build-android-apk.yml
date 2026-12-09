@@ -65,13 +65,9 @@ jobs:
               convert "$LOGO" -resize "${s}x${s}^" -gravity center -extent "${s}x${s}" "$RES/mipmap-$d/ic_launcher_round.png"
               convert "$LOGO" -resize "${inner}x${inner}^" -gravity center -extent "${inner}x${inner}" -background none -gravity center -extent "${fg}x${fg}" "$RES/mipmap-$d/ic_launcher_foreground.png"
             done
+            rm -f "$RES/drawable/ic_launcher_background.xml" "$RES/drawable-v24/ic_launcher_background.xml"
             mkdir -p "$RES/values"
-            cat > "$RES/values/ic_launcher_background.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="ic_launcher_background">#040B1F</color>
-          </resources>
-          EOF
+            printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#040B1F</color>\n</resources>\n' > "$RES/values/ic_launcher_background.xml"
             echo "Applied custom MindVerse Android launcher icons!"
           fi
 

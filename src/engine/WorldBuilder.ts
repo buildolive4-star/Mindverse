@@ -624,10 +624,10 @@ export function buildAncientVillageWorld(
   const isMobile = typeof window !== 'undefined' && (window.innerWidth < 900 || 'ontouchstart' in window);
   const maxLodDist = isMobile
     ? quality === 'low'
-      ? 82
+      ? 95
       : quality === 'medium'
-        ? 112
-        : 155
+        ? 132
+        : 175
     : quality === 'low'
       ? 115
       : quality === 'medium'
@@ -1047,7 +1047,7 @@ export function buildAncientVillageWorld(
     { key: 'house_modern', x: 60, z: -98, rotY: -Math.PI * 0.88, scale: 0.8, ySink: 0.1 },
   ];
 
-  const enableEnvShadows = !isSoftwareGl && (isMobile ? quality === 'high' : quality !== 'low');
+  const enableEnvShadows = !isSoftwareGl && quality !== 'low';
   const tmpHouseBox = new THREE.Box3();
   const tmpHouseSize = new THREE.Vector3();
   const houseMatricesByKey: Record<string, THREE.Matrix4[]> = {};

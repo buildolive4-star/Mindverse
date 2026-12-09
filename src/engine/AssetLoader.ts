@@ -26,14 +26,14 @@ function isMobileViewport(): boolean {
 function getMaxTextureDim(spec: GlbAssetSpec, quality: GraphicsQuality): number {
   const mobile = isMobileViewport();
   if (spec.isHero || spec.category === 'npc') {
-    if (mobile) return quality === 'low' ? 512 : quality === 'medium' ? 768 : 1024;
+    if (mobile) return quality === 'low' ? 768 : 1024;
     return 1024;
   }
   if (spec.category === 'house' || spec.category === 'cow' || spec.category === 'cart' || spec.category === 'gate') {
-    if (mobile) return quality === 'high' ? 768 : 512;
+    if (mobile) return quality === 'low' ? 512 : quality === 'medium' ? 768 : 1024;
     return quality === 'low' ? 768 : 1024;
   }
-  if (mobile) return quality === 'low' ? 256 : quality === 'medium' ? 512 : 768;
+  if (mobile) return quality === 'low' ? 384 : quality === 'medium' ? 512 : 768;
   if (quality === 'low') return 512;
   return 1024;
 }
@@ -367,18 +367,18 @@ function getTargetTriangles(assetKey: string, quality: GraphicsQuality): number 
         : 1.3;
   const baseTargets: Record<string, number> = mobile
     ? {
-        tree_emerald: 5200,
-        tree_ancient: 5800,
-        house_tripo: 9500,
-        rock_pile: 1600,
-        pink_crystal: 1400,
+        tree_emerald: 7200,
+        tree_ancient: 7800,
+        house_tripo: 13000,
+        rock_pile: 2200,
+        pink_crystal: 2000,
       }
     : {
-        tree_emerald: 14000,
-        tree_ancient: 14000,
-        house_tripo: 22000,
-        rock_pile: 3600,
-        pink_crystal: 3000,
+        tree_emerald: 15000,
+        tree_ancient: 15000,
+        house_tripo: 24000,
+        rock_pile: 3800,
+        pink_crystal: 3200,
       };
   const base = baseTargets[assetKey];
   return base ? Math.round(base * mult) : null;
