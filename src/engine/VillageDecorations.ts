@@ -98,12 +98,10 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
   const terracottaMat = new THREE.MeshStandardMaterial({ color: 0xb8532f, roughness: 0.78, metalness: 0.04 });
   const clayMat = new THREE.MeshStandardMaterial({ color: 0x9c5634, roughness: 0.82, metalness: 0.02 });
   const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc2a26b, roughness: 0.92, metalness: 0.0 });
-  const amberBottleMat = new THREE.MeshPhysicalMaterial({
+  const amberBottleMat = new THREE.MeshStandardMaterial({
     color: 0xd97706,
     roughness: 0.14,
-    metalness: 0.05,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
+    metalness: 0.12,
     transparent: true,
     opacity: 0.86,
   });

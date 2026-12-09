@@ -294,6 +294,7 @@ export class HeroController {
         const b = colliders.boxes[i];
         const dx = this.position.x - b.x;
         const dz = this.position.z - b.z;
+        if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue;
         const cosR = Math.cos(b.rotY);
         const sinR = Math.sin(b.rotY);
         // World -> local box coordinates (inverse Y rotation by -rotY)
@@ -336,6 +337,7 @@ export class HeroController {
         const c = colliders.circles[i];
         const dx = this.position.x - c.x;
         const dz = this.position.z - c.z;
+        if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue;
         const minDist = c.radius + r;
         const distSq = dx * dx + dz * dz;
         if (distSq < minDist * minDist && distSq > 1e-6) {

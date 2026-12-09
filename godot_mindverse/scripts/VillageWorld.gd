@@ -15,9 +15,6 @@ extends Node3D
 var _current_interact: Dictionary = {}
 var _autosave_timer: float = 0.0
 var _ashram_prompted_once: bool = false
-var _fps_check_timer: float = 0.0
-var _target_render_scale: float = 1.0
-var _current_render_scale: float = 1.0
 
 
 func _ready() -> void:
@@ -49,19 +46,6 @@ func _process(delta: float) -> void:
 
 	if ui.is_modal_open():
 		return
-
-	# Dynamic Auto-FPS Governor: preserves full crisp 1.0 resolution unless FPS dips below 45
-	_fps_check_timer += delta
-	if _fps_check_timer >= 2.0:
-		_fps_check_timer = 0.0
-		var fps := Engine.get_frames_per_second()
-		var vp := get_viewport()
-		if fps > 0 and fps < 45 and _current_render_scale > 0.85:
-			_current_render_scale = maxf(0.85, _current_render_scale - 0.05)
-			vp.scaling_3d_scale = _current_render_scale
-		elif fps >= 55 and _current_render_scale < _target_render_scale - 0.01:
-			_current_render_scale = minf(_target_render_scale, _current_render_scale + 0.05)
-			vp.scaling_3d_scale = _current_render_scale
 
 	# Keyboard E shortcut for Interact on desktop testing
 	if Input.is_action_just_pressed("ui_accept") and not _current_interact.is_empty():
@@ -251,7 +235,7 @@ func _apply_quality_preset(preset: String) -> void:
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = false
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		_target_render_scale = 0.88
+		vp.scaling_3d_scale = 0.88
 	elif preset == "high":
 		sun_light.shadow_enabled = true
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -260,16 +244,14 @@ func _apply_quality_preset(preset: String) -> void:
 			world_env.environment.glow_enabled = true
 			world_env.environment.glow_intensity = 0.48
 		vp.msaa_3d = Viewport.MSAA_2X
-		_target_render_scale = 1.0
+		vp.scaling_3d_scale = 1.0
 	else:
-		# Balanced default — crisp full-res FXAA + 2-split soft sun shadows + subtle bloom at 60 FPS
+		# Balanced default — locked native 1.0 resolution + FXAA + 2-split soft sun shadows + subtle bloom
 		sun_light.shadow_enabled = true
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun_light.directional_shadow_max_distance = 90.0
+		sun_light.directional_shadow_max_distance = 95.0
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = true
-			world_env.environment.glow_intensity = 0.35
+			world_env.environment.glow_intensity = 0.36
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		_target_render_scale = 1.0
-	_current_render_scale = _target_render_scale
-	vp.scaling_3d_scale = _current_render_scale
+		vp.scaling_3d_scale = 1.0

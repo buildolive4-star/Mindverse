@@ -64,9 +64,32 @@ func _build_splash_ui() -> void:
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 12)
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	card.add_child(vbox)
+
+	# Gold-framed MindVerse Logo Emblem
+	var logo_path := "res://assets/images/splash_art.png" if ResourceLoader.exists("res://assets/images/splash_art.png") else "res://icon.png"
+	if ResourceLoader.exists(logo_path):
+		var logo_tex := load(logo_path) as Texture2D
+		if logo_tex:
+			var logo_center := CenterContainer.new()
+			var logo_frame := PanelContainer.new()
+			var lf_style := StyleBoxFlat.new()
+			lf_style.bg_color = Color(0.03, 0.05, 0.12, 1.0)
+			lf_style.border_color = Color(0.96, 0.78, 0.32, 0.95)
+			lf_style.set_border_width_all(3)
+			lf_style.set_corner_radius_all(20)
+			lf_style.set_content_margin_all(4)
+			logo_frame.add_theme_stylebox_override("panel", lf_style)
+			var logo_rect := TextureRect.new()
+			logo_rect.texture = logo_tex
+			logo_rect.custom_minimum_size = Vector2(124, 124)
+			logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			logo_frame.add_child(logo_rect)
+			logo_center.add_child(logo_frame)
+			vbox.add_child(logo_center)
 
 	var subtitle_top := Label.new()
 	subtitle_top.text = "HOMEOPATHIC MATERIA MEDICA  •  GODOT 4 NATIVE 3D RPG"
@@ -78,7 +101,7 @@ func _build_splash_ui() -> void:
 	var title := Label.new()
 	title.text = "MINDVERSE"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 54)
+	title.add_theme_font_size_override("font_size", 48)
 	title.add_theme_color_override("font_color", Color(0.99, 0.87, 0.45))
 	vbox.add_child(title)
 

@@ -327,20 +327,18 @@ export function createTerrainMaterial(maxAnisotropy: number): THREE.MeshStandard
         #include <color_fragment>
         vec2 wp = vTerrainWorldPos.xz;
         float n1 = vnoise(wp * 0.048);
-        float n2 = vnoise(wp * 0.22);
-        float n3 = vnoise(wp * 1.15);
-        float nDetail = vnoise(wp * 3.1);
+        float n2 = vnoise(wp * 0.24);
 
         // Natural daylight meadow palette (rich lush green, warm sunlit clearing, packed earth trails)
-        vec3 deepMeadow = vec3(0.58, 0.72, 0.44);
-        vec3 sunlitGrass = vec3(0.86, 0.94, 0.66);
+        vec3 deepMeadow = vec3(0.58, 0.73, 0.44);
+        vec3 sunlitGrass = vec3(0.86, 0.95, 0.66);
         vec3 goldenClover = vec3(0.92, 0.90, 0.62);
         vec3 warmSoil = vec3(0.82, 0.66, 0.46);
         vec3 stoneRim = vec3(0.76, 0.70, 0.60);
 
         vec3 biomeTint = mix(deepMeadow, sunlitGrass, smoothstep(0.24, 0.78, n1 * 0.64 + n2 * 0.36));
         biomeTint = mix(biomeTint, goldenClover, smoothstep(0.70, 0.92, n1 * n2 * 1.4) * 0.28);
-        biomeTint *= (0.90 + n3 * 0.14 + nDetail * 0.05);
+        biomeTint *= (0.93 + n2 * 0.14);
 
         // Subtle warm earthen shoulder along grand cobblestone avenues for natural blending
         float roadEdgeNS = (1.0 - smoothstep(3.4, 5.4, abs(wp.x))) * step(-126.0, wp.y) * step(wp.y, 120.0);
@@ -365,7 +363,7 @@ export function createTerrainMaterial(maxAnisotropy: number): THREE.MeshStandard
           0.62
         );
 
-        vec3 col = mix(biomeTint, warmSoil * (0.88 + n3 * 0.16), trailMask);
+        vec3 col = mix(biomeTint, warmSoil * (0.90 + n2 * 0.14), trailMask);
 
         // Wet stone / sandy banks around Sacred Kund & East Mirror Pond
         float bankMask = clamp(
@@ -373,13 +371,13 @@ export function createTerrainMaterial(maxAnisotropy: number): THREE.MeshStandard
           0.0,
           1.0
         );
-        col = mix(col, stoneRim * (0.86 + n3 * 0.14), bankMask);
+        col = mix(col, stoneRim * (0.88 + n2 * 0.14), bankMask);
 
         diffuseColor.rgb *= col;
         `
       );
   };
-  mat.customProgramCacheKey = () => 'mindverse-terrain-biome-v7';
+  mat.customProgramCacheKey = () => 'mindverse-terrain-biome-v8';
   return mat;
 }
 
@@ -647,17 +645,14 @@ export function createMandapaPlazaTexture(maxAnisotropy: number): {
 }
 
 export function createSacredWaterMaterial(isSoftwareGl: boolean): {
-  material: THREE.MeshPhysicalMaterial;
+  material: THREE.MeshStandardMaterial;
   uniforms: { uTime: { value: number } };
 } {
   const uniforms = { uTime: { value: 0 } };
-  const mat = new THREE.MeshPhysicalMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(0x1f6e8c),
-    roughness: 0.08,
-    metalness: 0.05,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    ior: 1.333,
+    roughness: 0.1,
+    metalness: 0.14,
     transparent: true,
     opacity: isSoftwareGl ? 0.78 : 0.86,
     envMapIntensity: 1.65,

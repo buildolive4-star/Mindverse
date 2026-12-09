@@ -680,11 +680,7 @@ export function buildAncientVillageWorld(
         );
       }
       float fbm(vec2 p) {
-        float v = 0.0;
-        v += 0.55 * snoise(p);
-        v += 0.30 * snoise(p * 2.1 + 3.7);
-        v += 0.15 * snoise(p * 4.3 - 1.9);
-        return v;
+        return 0.64 * snoise(p) + 0.36 * snoise(p * 2.15 + 3.7);
       }
 
       void main() {
@@ -1048,9 +1044,11 @@ export function buildAncientVillageWorld(
   ];
 
   const enableEnvShadows = !isSoftwareGl && quality !== 'low';
+  const castHouseRealShadows = enableEnvShadows && (!isMobile || quality === 'high');
   const tmpHouseBox = new THREE.Box3();
   const tmpHouseSize = new THREE.Vector3();
   const houseMatricesByKey: Record<string, THREE.Matrix4[]> = {};
+  const houseShadowMatrices: THREE.Matrix4[] = [];
   const matDummy = new THREE.Object3D();
 
   housePlacements.forEach((hp) => {
@@ -1067,18 +1065,68 @@ export function buildAncientVillageWorld(
     if (!houseMatricesByKey[hp.key]) houseMatricesByKey[hp.key] = [];
     houseMatricesByKey[hp.key].push(matDummy.matrix.clone());
 
+    // Soft ambient-occlusion ground shadow pad matching exact house footprint (1 draw call total)
+    matDummy.position.set(hp.x, hy + 0.04, hp.z);
+    matDummy.rotation.set(0, hp.rotY, 0);
+    matDummy.scale.set(
+      Math.max(4.4, tmpHouseSize.x * hp.scale * 1.18),
+      1,
+      Math.max(4.4, tmpHouseSize.z * hp.scale * 1.18)
+    );
+    matDummy.updateMatrix();
+    houseShadowMatrices.push(matDummy.matrix.clone());
+
     // Snug Oriented Bounding Box (OBB) matching true house walls so player glides cleanly past eaves!
     const halfW = Math.max(2.1, tmpHouseSize.x * 0.46 * hp.scale);
     const halfD = Math.max(2.1, tmpHouseSize.z * 0.46 * hp.scale);
     boxColliders.push({ x: hp.x, z: hp.z, halfW, halfD, rotY: hp.rotY });
   });
+
+  // 1-draw-call InstancedMesh of baked ambient-occlusion contact shadows under all village houses
+  if (houseShadowMatrices.length > 0 && typeof document !== 'undefined') {
+    const aoCanvas = document.createElement('canvas');
+    aoCanvas.width = 64;
+    aoCanvas.height = 64;
+    const aoCtx = aoCanvas.getContext('2d');
+    if (aoCtx) {
+      const grad = aoCtx.createRadialGradient(32, 32, 4, 32, 32, 31);
+      grad.addColorStop(0.0, 'rgba(14, 22, 13, 0.56)');
+      grad.addColorStop(0.58, 'rgba(14, 22, 13, 0.34)');
+      grad.addColorStop(0.84, 'rgba(14, 22, 13, 0.12)');
+      grad.addColorStop(1.0, 'rgba(14, 22, 13, 0.0)');
+      aoCtx.fillStyle = grad;
+      aoCtx.fillRect(0, 0, 64, 64);
+    }
+    const aoTex = new THREE.CanvasTexture(aoCanvas);
+    aoTex.colorSpace = THREE.SRGBColorSpace;
+    const aoGeo = new THREE.PlaneGeometry(1, 1);
+    aoGeo.rotateX(-Math.PI / 2);
+    const aoMat = new THREE.MeshBasicMaterial({
+      map: aoTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const aoInst = new THREE.InstancedMesh(aoGeo, aoMat, houseShadowMatrices.length);
+    for (let i = 0; i < houseShadowMatrices.length; i++) {
+      aoInst.setMatrixAt(i, houseShadowMatrices[i]);
+    }
+    aoInst.instanceMatrix.needsUpdate = true;
+    aoInst.frustumCulled = false;
+    aoInst.renderOrder = 1;
+    scene.add(aoInst);
+    disposables.push(aoTex, aoGeo, aoMat);
+  }
+
   Object.entries(houseMatricesByKey).forEach(([key, mats]) => {
     createInstancedFromTemplate(
       assetLoader.getAsset(key).scene,
       mats,
       scene,
       disposables,
-      enableEnvShadows && key !== 'house_tripo',
+      castHouseRealShadows && key !== 'house_tripo',
       lodEntries,
       maxLodDist + 40,
       72

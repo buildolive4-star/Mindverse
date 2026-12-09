@@ -26,9 +26,15 @@ var _camera_pivot: Node3D
 var _spring_arm: SpringArm3D
 var _camera: Camera3D
 var _anim_player: AnimationPlayer = null
+var _has_anim_clips: bool = false
+var _skeleton: Skeleton3D = null
+var _bone_ids: Dictionary = {}
+var _bone_rests: Dictionary = {}
 var _hero_model: Node3D = null
+var _hero_base_y: float = 0.0
 var _fallback_limbs: Dictionary = {}
 var _walk_cycle: float = 0.0
+var _idle_time: float = 0.0
 var _right_mouse_dragging: bool = false
 
 
@@ -71,8 +77,16 @@ func _setup_hero_visual() -> void:
 				var cx := (aabb.position.x + aabb.end.x) * 0.5 * s
 				var cz := (aabb.position.z + aabb.end.z) * 0.5 * s
 				inst.position = Vector3(-cx, -aabb.position.y * s, -cz)
+				_hero_base_y = inst.position.y
 				_hero_model = inst
+				_tune_hero_materials(inst)
 				_anim_player = _find_anim_player(inst)
+				_has_anim_clips = _anim_player != null and _anim_player.get_animation_list().size() > 0
+				_skeleton = _find_skeleton(inst)
+				if _skeleton != null:
+					_setup_procedural_rig(_skeleton)
+					if not _has_anim_clips:
+						_apply_procedural_skeleton_pose(0.0, true)
 				return
 
 	# Clean stylized Aryaveer scholar fallback mesh
@@ -270,43 +284,178 @@ func _physics_process(delta: float) -> void:
 
 
 func _animate_hero(delta: float, planar_speed: float) -> void:
-	if _anim_player != null:
+	_idle_time += delta
+	if _has_anim_clips and _anim_player != null:
 		var anim_list := _anim_player.get_animation_list()
-		if anim_list.size() > 0:
-			var want := ""
-			if not is_on_floor():
-				want = _pick_anim(anim_list, ["jump", "fall", "air"])
-			elif planar_speed > 9.0:
-				want = _pick_anim(anim_list, ["run", "sprint", "walk"])
-			elif planar_speed > 0.45:
-				want = _pick_anim(anim_list, ["walk", "run"])
-			else:
-				want = _pick_anim(anim_list, ["idle", "stand", "breath"])
-			if want != "" and _anim_player.current_animation != want:
-				_anim_player.play(want, 0.16)
-			if planar_speed > 0.45:
-				_anim_player.speed_scale = clampf(planar_speed / 6.5, 0.75, 1.85)
-			else:
-				_anim_player.speed_scale = 1.0
+		var want := ""
+		if not is_on_floor():
+			want = _pick_anim(anim_list, ["jump", "fall", "air"])
+		elif planar_speed > 9.0:
+			want = _pick_anim(anim_list, ["run", "sprint", "walk"])
+		elif planar_speed > 0.45:
+			want = _pick_anim(anim_list, ["walk", "run"])
+		else:
+			want = _pick_anim(anim_list, ["idle", "stand", "breath"])
+		if want != "" and _anim_player.current_animation != want:
+			_anim_player.play(want, 0.16)
+		if planar_speed > 0.45:
+			_anim_player.speed_scale = clampf(planar_speed / 6.5, 0.75, 1.85)
+		else:
+			_anim_player.speed_scale = 1.0
+		return
 
-	# Subtle organic bounce & limb swing (enhances both GLB without clips and fallback hero)
 	if planar_speed > 0.35:
 		_walk_cycle += delta * (7.2 if planar_speed < 9.5 else 11.2)
+	else:
+		_walk_cycle += delta * 2.2
+
+	# Procedural Skeleton3D animation when hero.glb has a Mixamo rig without embedded clips
+	if _skeleton != null and not _bone_ids.is_empty():
+		_apply_procedural_skeleton_pose(planar_speed, is_on_floor())
+		if _hero_model != null:
+			var bob := absf(sin(_walk_cycle)) * (0.055 if planar_speed > 9.5 else 0.032) if (planar_speed > 0.35 and is_on_floor()) else 0.0
+			_hero_model.position.y = lerpf(_hero_model.position.y, _hero_base_y + bob, minf(1.0, delta * 14.0))
+		return
+
+	# Subtle organic bounce & limb swing for stylized fallback hero
+	if planar_speed > 0.35:
 		var swing := sin(_walk_cycle) * (0.55 if planar_speed < 9.5 else 0.82)
 		if _fallback_limbs.has("leg_l"):
 			(_fallback_limbs["leg_l"] as Node3D).rotation.x = swing
 			(_fallback_limbs["leg_r"] as Node3D).rotation.x = -swing
 			(_fallback_limbs["arm_l"] as Node3D).rotation.x = -swing * 0.8
 			(_fallback_limbs["arm_r"] as Node3D).rotation.x = swing * 0.8
-		if _hero_model != null and _anim_player == null:
-			_hero_model.position.y = absf(sin(_walk_cycle)) * 0.08
+		if _hero_model != null:
+			_hero_model.position.y = _hero_base_y + absf(sin(_walk_cycle)) * 0.07
 	else:
-		_walk_cycle += delta * 2.2
 		if _fallback_limbs.has("leg_l"):
 			(_fallback_limbs["leg_l"] as Node3D).rotation.x = lerpf((_fallback_limbs["leg_l"] as Node3D).rotation.x, 0.0, delta * 10.0)
 			(_fallback_limbs["leg_r"] as Node3D).rotation.x = lerpf((_fallback_limbs["leg_r"] as Node3D).rotation.x, 0.0, delta * 10.0)
 			(_fallback_limbs["arm_l"] as Node3D).rotation.x = lerpf((_fallback_limbs["arm_l"] as Node3D).rotation.x, 0.0, delta * 10.0)
 			(_fallback_limbs["arm_r"] as Node3D).rotation.x = lerpf((_fallback_limbs["arm_r"] as Node3D).rotation.x, 0.0, delta * 10.0)
+		if _hero_model != null:
+			_hero_model.position.y = lerpf(_hero_model.position.y, _hero_base_y, minf(1.0, delta * 10.0))
+
+
+func _apply_procedural_skeleton_pose(planar_speed: float, grounded: bool) -> void:
+	var breath := sin(_idle_time * 2.2) * 0.035
+	var move_factor := clampf(planar_speed / WALK_SPEED, 0.0, 1.55)
+	var is_sprint := planar_speed > 9.5
+	var stride := sin(_walk_cycle) * minf(1.0, move_factor)
+	var stride_cos := cos(_walk_cycle) * minf(1.0, move_factor)
+
+	if not grounded:
+		# Athletic mid-air jump posture
+		_set_bone_euler("spine", Vector3(0.14, 0.0, 0.0))
+		_set_bone_euler("head", Vector3(-0.08, 0.0, 0.0))
+		_set_bone_euler("left_arm", Vector3(-0.42, 0.0, -0.92))
+		_set_bone_euler("right_arm", Vector3(-0.42, 0.0, 0.92))
+		_set_bone_euler("left_forearm", Vector3(0.0, -0.55, 0.0))
+		_set_bone_euler("right_forearm", Vector3(0.0, 0.55, 0.0))
+		_set_bone_euler("left_upleg", Vector3(-0.48, 0.0, 0.0))
+		_set_bone_euler("left_leg", Vector3(0.75, 0.0, 0.0))
+		_set_bone_euler("right_upleg", Vector3(-0.22, 0.0, 0.0))
+		_set_bone_euler("right_leg", Vector3(0.45, 0.0, 0.0))
+		return
+
+	var leg_amp := 0.72 if is_sprint else 0.46
+	var arm_amp := 0.68 if is_sprint else 0.42
+	var forward_lean := (0.14 if is_sprint else 0.06) * minf(1.0, move_factor)
+	var twist := stride * (0.09 if is_sprint else 0.05)
+
+	_set_bone_euler("spine", Vector3(forward_lean + breath, twist, 0.0))
+	_set_bone_euler("spine2", Vector3(breath * 0.8, twist * 0.6, 0.0))
+	_set_bone_euler("head", Vector3(-forward_lean * 0.45 + breath * 0.4, -twist * 0.7, 0.0))
+
+	# Drop T-pose arms smoothly into relaxed scholarly stance + rhythmic walk/run swing
+	_set_bone_euler("left_arm", Vector3(0.08 - stride * arm_amp, 0.06, -1.24 + breath * 0.6))
+	_set_bone_euler("right_arm", Vector3(0.08 + stride * arm_amp, -0.06, 1.24 - breath * 0.6))
+	var l_elbow := -0.26 - maxf(0.0, -stride) * (0.58 if is_sprint else 0.32)
+	var r_elbow := 0.26 + maxf(0.0, stride) * (0.58 if is_sprint else 0.32)
+	_set_bone_euler("left_forearm", Vector3(0.0, l_elbow, 0.0))
+	_set_bone_euler("right_forearm", Vector3(0.0, r_elbow, 0.0))
+
+	# Natural stride + trailing knee bend
+	_set_bone_euler("left_upleg", Vector3(stride * leg_amp, 0.0, 0.0))
+	_set_bone_euler("right_upleg", Vector3(-stride * leg_amp, 0.0, 0.0))
+	var l_knee := maxf(0.0, -stride_cos) * (0.85 if is_sprint else 0.50) * minf(1.0, move_factor)
+	var r_knee := maxf(0.0, stride_cos) * (0.85 if is_sprint else 0.50) * minf(1.0, move_factor)
+	_set_bone_euler("left_leg", Vector3(l_knee, 0.0, 0.0))
+	_set_bone_euler("right_leg", Vector3(r_knee, 0.0, 0.0))
+
+
+func _set_bone_euler(slot: String, euler_offset: Vector3) -> void:
+	if not _bone_ids.has(slot) or _skeleton == null:
+		return
+	var idx: int = _bone_ids[slot]
+	var rest_q: Quaternion = _bone_rests[slot]
+	_skeleton.set_bone_pose_rotation(idx, rest_q * Quaternion.from_euler(euler_offset))
+
+
+func _setup_procedural_rig(skel: Skeleton3D) -> void:
+	_bone_ids.clear()
+	_bone_rests.clear()
+	var count := skel.get_bone_count()
+	for i in range(count):
+		var raw := skel.get_bone_name(i).to_lower().replace("mixamorig:", "").replace("mixamorig", "").replace("_", "").replace(".", "")
+		var slot := ""
+		if raw == "hips":
+			slot = "hips"
+		elif raw == "spine":
+			slot = "spine"
+		elif raw == "spine2" or raw == "chest":
+			slot = "spine2"
+		elif raw == "head":
+			slot = "head"
+		elif raw == "leftarm" or raw == "upperarml":
+			slot = "left_arm"
+		elif raw == "leftforearm" or raw == "lowerarml":
+			slot = "left_forearm"
+		elif raw == "rightarm" or raw == "upperarmr":
+			slot = "right_arm"
+		elif raw == "rightforearm" or raw == "lowerarmr":
+			slot = "right_forearm"
+		elif raw == "leftupleg" or raw == "thighl":
+			slot = "left_upleg"
+		elif raw == "leftleg" or raw == "shinl" or raw == "calfl":
+			slot = "left_leg"
+		elif raw == "rightupleg" or raw == "thighr":
+			slot = "right_upleg"
+		elif raw == "rightleg" or raw == "shinr" or raw == "calfr":
+			slot = "right_leg"
+		if slot != "" and not _bone_ids.has(slot):
+			_bone_ids[slot] = i
+			_bone_rests[slot] = skel.get_bone_rest(i).basis.get_rotation_quaternion()
+
+
+func _tune_hero_materials(node: Node) -> void:
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			if mi.mesh != null:
+				for s_idx in range(mi.mesh.get_surface_count()):
+					var base_mat := mi.get_active_material(s_idx)
+					if base_mat is StandardMaterial3D:
+						var sm := (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						sm.metallic = minf(sm.metallic, 0.16)
+						sm.roughness = maxf(sm.roughness, 0.54)
+						mi.set_surface_override_material(s_idx, sm)
+		for child in cur.get_children():
+			stack.append(child)
+
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for c in node.get_children():
+		var found := _find_skeleton(c)
+		if found != null:
+			return found
+	return null
 
 
 func _pick_anim(names: PackedStringArray, keywords: Array[String]) -> String:

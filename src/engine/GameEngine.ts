@@ -48,10 +48,6 @@ export class GameEngine {
   private quality: GraphicsQuality;
   private isSoftwareGl: boolean;
   private isMobileDevice: boolean;
-  private dynamicDpr = 1;
-  private targetDprCap = 1.15;
-  private fpsAccumTime = 0;
-  private fpsFrames = 0;
   private lastHudSignature = '';
 
   private renderer: THREE.WebGLRenderer;
@@ -147,9 +143,8 @@ export class GameEngine {
     const isMobile = cw < 900 || 'ontouchstart' in window;
     this.isMobileDevice = isMobile;
 
-    // Renderer setup: avoid costly 4x MSAA on mobile low/medium so Android WebView runs silky smooth
-    const useAntialias =
-      !this.isSoftwareGl && (this.quality === 'high' || (!isMobile && this.quality !== 'low'));
+    // Renderer setup: crisp hardware MSAA on medium & high (fast in mobile on-chip tile memory, zero jagged edges!)
+    const useAntialias = !this.isSoftwareGl && this.quality !== 'low';
     this.renderer = new THREE.WebGLRenderer({
       antialias: useAntialias,
       powerPreference: 'high-performance',
@@ -188,23 +183,23 @@ export class GameEngine {
     const hemi = new THREE.HemisphereLight(0xb8e0ff, 0x4d6b3c, 0.72);
     this.scene.add(hemi);
 
-    // Primary Crisp Sun (real-time shadows on medium & high; half-rate 30Hz shadow updates on mobile cut GPU cost 50% with zero quality loss!)
+    // Primary Crisp Sun (tight 16m high-density shadow frustum around Aryaveer + half-rate mobile refresh = razor sharp & zero lag!)
     const enableShadows = !this.isSoftwareGl && this.quality !== 'low';
-    this.sunLight = new THREE.DirectionalLight(0xfff6e5, 2.02);
+    this.sunLight = new THREE.DirectionalLight(0xfff6e5, 2.08);
     this.sunLight.position.set(32, 46, 26);
     this.sunLight.castShadow = enableShadows;
     const shadowSize = isMobile ? 1024 : this.quality === 'high' ? 2048 : 1024;
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 110;
-    const d = isMobile ? 18 : 26;
+    this.sunLight.shadow.camera.far = 100;
+    const d = isMobile ? 16 : 24;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.025;
-    this.sunLight.shadow.radius = isMobile ? 1.5 : 2.0;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.022;
+    this.sunLight.shadow.radius = 1.8;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -303,24 +298,22 @@ export class GameEngine {
     this.isMobileDevice = isMobile;
     const dprCap = isMobile
       ? this.quality === 'low'
-        ? 1.0
+        ? 1.1
         : this.quality === 'medium'
-          ? 1.35
-          : 1.65
+          ? 1.45
+          : 1.85
       : this.quality === 'low'
-        ? 1.3
+        ? 1.35
         : this.quality === 'medium'
-          ? 1.75
+          ? 1.8
           : 2.0;
     const nativeDpr = window.devicePixelRatio || 1;
-    this.targetDprCap = this.isSoftwareGl ? 1 : Math.min(nativeDpr, dprCap);
-    this.dynamicDpr = this.targetDprCap;
-    this.renderer.setPixelRatio(this.dynamicDpr);
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(nativeDpr, dprCap));
     const enableShadows = !this.isSoftwareGl && this.quality !== 'low';
     this.renderer.shadowMap.enabled = enableShadows;
     this.renderer.shadowMap.autoUpdate = !isMobile;
     this.renderer.shadowMap.needsUpdate = enableShadows;
-    this.renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
@@ -637,30 +630,11 @@ export class GameEngine {
       this.audio
     );
 
-    // Dynamic Auto-FPS Governor: keeps crisp HD resolution and only eases gently (min 0.95) if FPS < 45
-    if (!this.isSoftwareGl && !this.isModalOpen && rawDt > 0 && rawDt < 0.25) {
-      this.fpsAccumTime += rawDt;
-      this.fpsFrames++;
-      if (this.fpsAccumTime >= 1.5) {
-        const avgFps = this.fpsFrames / this.fpsAccumTime;
-        this.fpsAccumTime = 0;
-        this.fpsFrames = 0;
-        const minDpr = this.isMobileDevice ? 0.95 : 1.05;
-        if (avgFps < 45 && this.dynamicDpr > minDpr + 0.01) {
-          this.dynamicDpr = Math.max(minDpr, Number((this.dynamicDpr - 0.08).toFixed(2)));
-          this.renderer.setPixelRatio(this.dynamicDpr);
-        } else if (avgFps > 55 && this.dynamicDpr < this.targetDprCap - 0.01) {
-          this.dynamicDpr = Math.min(this.targetDprCap, Number((this.dynamicDpr + 0.05).toFixed(2)));
-          this.renderer.setPixelRatio(this.dynamicDpr);
-        }
-      }
-    }
-
-    // Update Sun Shadow Target on a 2m snapped grid; refresh shadow map every 2nd frame on mobile (50% GPU shadow savings!)
+    // Update Sun Shadow Target on a 1.5m snapped grid; refresh shadow map every 2nd frame on mobile (50% GPU shadow savings, zero stutter!)
     if (this.sunLight.castShadow) {
-      const snapX = Math.round(this.hero.position.x * 0.5) * 2;
-      const snapZ = Math.round(this.hero.position.z * 0.5) * 2;
-      this.sunLight.position.set(snapX + 28, 42, snapZ + 24);
+      const snapX = Math.round(this.hero.position.x / 1.5) * 1.5;
+      const snapZ = Math.round(this.hero.position.z / 1.5) * 1.5;
+      this.sunLight.position.set(snapX + 26, 40, snapZ + 22);
       this.sunLight.target.position.set(snapX, 0, snapZ);
       if (this.isMobileDevice && this.frameCounter % 2 === 0) {
         this.renderer.shadowMap.needsUpdate = true;
@@ -774,6 +748,7 @@ export class GameEngine {
       const b = boxes[i];
       const dx = _desiredCamPos.x - b.x;
       const dz = _desiredCamPos.z - b.z;
+      if (Math.abs(dx) > 16 || Math.abs(dz) > 16) continue;
       const cosR = Math.cos(b.rotY);
       const sinR = Math.sin(b.rotY);
       const lx = dx * cosR - dz * sinR;

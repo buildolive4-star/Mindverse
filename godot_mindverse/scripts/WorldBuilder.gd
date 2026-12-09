@@ -372,15 +372,44 @@ func _compute_visual_aabb(node: Node3D) -> AABB:
 	return result if has_any else AABB(Vector3(-0.5, 0.0, -0.5), Vector3(1.0, 2.0, 1.0))
 
 
-func _tune_glb_materials(node: Node, cast_shadows: bool = true) -> void:
+func _tune_glb_materials(node: Node, cast_shadows: bool = true, asset_key: String = "") -> void:
+	var is_dielectric := (
+		asset_key.begins_with("house_")
+		or asset_key.begins_with("tree_")
+		or asset_key.begins_with("rock_")
+		or asset_key in ["cow", "wooden_cart", "hand_cart", "village_gate", "symbol_stone", "flower_clump"]
+	)
 	var stack: Array[Node] = [node]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
 		if cur is MeshInstance3D:
 			var mi := cur as MeshInstance3D
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 135.0
+			mi.visibility_range_end = 160.0
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+			if mi.mesh != null:
+				var sc := mi.mesh.get_surface_count()
+				for s_idx in range(sc):
+					var base_mat := mi.get_active_material(s_idx)
+					if base_mat is StandardMaterial3D:
+						var sm := (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if is_dielectric:
+							sm.metallic = 0.0
+							sm.roughness = maxf(sm.roughness, 0.76)
+						else:
+							sm.metallic = minf(sm.metallic, 0.25)
+							sm.roughness = maxf(sm.roughness, 0.45)
+						if asset_key == "village_gate":
+							sm.albedo_color = Color(0.92, 0.86, 0.77)
+						elif asset_key == "tree_pink":
+							var mname := sm.resource_name.to_lower()
+							if mname.contains("leave") or mname.contains("leaf") or mname.contains("blossom") or mname.contains("petal"):
+								sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+								sm.alpha_scissor_threshold = 0.45
+								sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+								sm.albedo_color = Color(0.97, 0.68, 0.79)
+						mi.set_surface_override_material(s_idx, sm)
 		for child in cur.get_children():
 			stack.append(child)
 
@@ -407,7 +436,7 @@ func _spawn_glb(key: String, pos: Vector3, rot_y: float, target_height: float, c
 			var center_z := (aabb.position.z + aabb.end.z) * 0.5 * s
 			var min_y := aabb.position.y * s
 			inst.position = Vector3(-center_x, -min_y, -center_z)
-			_tune_glb_materials(inst, cast_shadows)
+			_tune_glb_materials(inst, cast_shadows, key)
 
 			if collider_scale > 0.0:
 				var sb := StaticBody3D.new()
