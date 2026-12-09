@@ -82,6 +82,8 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
   const disposables: { dispose: () => void }[] = [];
   const circleColliders: CircleCollider[] = colliders.circles;
   const boxColliders: BoxCollider[] = colliders.boxes;
+  const isMobile = typeof window !== 'undefined' && (window.innerWidth < 900 || 'ontouchstart' in window);
+  const allowShadows = !isSoftwareGl && (isMobile ? quality === 'high' : quality !== 'low');
 
   // Shared Procedural Materials
   const timberTex = createTimberTexture(maxAnisotropy);
@@ -165,7 +167,7 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
     base.position.y = 0.21;
     const shaft = new THREE.Mesh(mPillarShaftGeo, sandstoneMat);
     shaft.position.y = 1.95;
-    shaft.castShadow = !isSoftwareGl && quality !== 'low';
+    shaft.castShadow = allowShadows;
     const cap = new THREE.Mesh(mPillarCapGeo, goldTrimMat);
     cap.position.y = 3.65;
     const bowl = new THREE.Mesh(mBowlGeo, bronzeMat);
@@ -292,16 +294,22 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
     { x: -48, z: 0, rotY: Math.PI / 2 },
     { x: 48, z: 0, rotY: Math.PI / 2 },
   ];
+  const penMarigoldMats: THREE.Matrix4[] = [];
+  const penRoyalMats: THREE.Matrix4[] = [];
+  const penGoldMats: THREE.Matrix4[] = [];
+  const penDummy = new THREE.Object3D();
+
   toranaPlacements.forEach((tp, idx) => {
     const tg = new THREE.Group();
     const cosR = Math.cos(tp.rotY);
     const sinR = Math.sin(tp.rotY);
+    const baseY = groundHeightAt(tp.x, tp.z);
     [-4.55, 4.55].forEach((tx) => {
       const base = new THREE.Mesh(toranaBaseGeo, darkStoneMat);
       base.position.set(tx, 0.27, 0);
       const col = new THREE.Mesh(toranaColGeo, sandstoneMat);
       col.position.set(tx, 2.85, 0);
-      col.castShadow = !isSoftwareGl && quality !== 'low';
+      col.castShadow = allowShadows;
       const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), goldTrimMat);
       finial.position.set(tx, 5.85, 0);
       disposables.push(finial.geometry);
@@ -332,22 +340,37 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
       tg.add(bMesh);
     });
 
-    // Overhead festive marigold & pennant garland draping across the avenue
+    // Collect overhead festive marigold & pennant garland transforms for GPU InstancedMesh batching
     for (let p = -5; p <= 5; p++) {
       const px = p * 0.62;
       const sag = Math.cos((p / 5) * (Math.PI * 0.45)) * 0.38;
-      const pen = new THREE.Mesh(
-        pennantGeo,
-        p % 2 === 0 ? marigoldMat : p % 3 === 0 ? royalBannerMat : goldBannerMat
-      );
-      pen.position.set(px, 4.82 - sag, 0);
-      tg.add(pen);
+      penDummy.position.set(tp.x + px * cosR, baseY + 4.82 - sag, tp.z - px * sinR);
+      penDummy.rotation.set(0, tp.rotY, 0);
+      penDummy.scale.setScalar(1);
+      penDummy.updateMatrix();
+      if (p % 2 === 0) penMarigoldMats.push(penDummy.matrix.clone());
+      else if (p % 3 === 0) penRoyalMats.push(penDummy.matrix.clone());
+      else penGoldMats.push(penDummy.matrix.clone());
     }
 
-    tg.position.set(tp.x, groundHeightAt(tp.x, tp.z), tp.z);
+    tg.position.set(tp.x, baseY, tp.z);
     tg.rotation.y = tp.rotY;
     scene.add(tg);
   });
+
+  // Batch all 77 Torana pennants into 3 InstancedMeshes (saves 74 draw calls per frame!)
+  const addBatchedPennants = (mats: THREE.Matrix4[], mat: THREE.Material) => {
+    if (mats.length === 0) return;
+    const inst = new THREE.InstancedMesh(pennantGeo, mat, mats.length);
+    for (let i = 0; i < mats.length; i++) inst.setMatrixAt(i, mats[i]);
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    scene.add(inst);
+    disposables.push(inst);
+  };
+  addBatchedPennants(penMarigoldMats, marigoldMat);
+  addBatchedPennants(penRoyalMats, royalBannerMat);
+  addBatchedPennants(penGoldMats, goldBannerMat);
 
   // =========================================================================
   // 3B. 3 GRAND OUTER-DISTRICT LANDMARKS (SOUTH PLAZA, WEST PAVILION, EAST BAZAAR)
@@ -739,12 +762,16 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
   scene.add(lanternHalos);
   disposables.push(haloTex, haloGeo, haloMat);
 
-  // Two lightweight unshadowed warm accent PointLights (Mandapa Relic + Ashram Dhuni Fire)
-  const relicLight = new THREE.PointLight(0x818cf8, 2.2, 14, 1.8);
-  relicLight.position.set(0, 2.8, 0);
-  const dhuniLight = new THREE.PointLight(0xf97316, 2.8, 16, 1.8);
-  dhuniLight.position.set(-25, 1.6, -14);
-  scene.add(relicLight, dhuniLight);
+  // Accent PointLights only on desktop or mobile high (skipping on mobile low/medium cuts per-pixel shader cost significantly)
+  let relicLight: THREE.PointLight | null = null;
+  let dhuniLight: THREE.PointLight | null = null;
+  if (!isMobile || quality === 'high') {
+    relicLight = new THREE.PointLight(0x818cf8, 2.2, 14, 1.8);
+    relicLight.position.set(0, 2.8, 0);
+    dhuniLight = new THREE.PointLight(0xf97316, 2.8, 16, 1.8);
+    dhuniLight.position.set(-25, 1.6, -14);
+    scene.add(relicLight, dhuniLight);
+  }
 
   // =========================================================================
   // 9. RISING CHIMNEY SMOKE & ASHRAM DHUNI EMBERS (1 GPU POINTS CALL)
@@ -838,7 +865,8 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
   });
   disposables.push(birdBodyGeo, birdWingGeo, birdWingGeoL, birdMat);
 
-  for (let i = 0; i < 10; i++) {
+  const birdCount = isMobile && quality !== 'high' ? 4 : 8;
+  for (let i = 0; i < birdCount; i++) {
     const root = new THREE.Group();
     const body = new THREE.Mesh(birdBodyGeo, birdMat);
     const wingR = new THREE.Mesh(birdWingGeo, birdMat);
@@ -884,7 +912,8 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
     [28, -82],
     [86, 0],
   ];
-  for (let i = 0; i < 22; i++) {
+  const butterflyCount = isMobile && quality !== 'high' ? 8 : 18;
+  for (let i = 0; i < butterflyCount; i++) {
     const [hx, hz] = bZones[i % bZones.length];
     const mat = i % 3 === 0 ? bMatGold : i % 3 === 1 ? bMatAzure : bMatPink;
     const root = new THREE.Group();
@@ -919,8 +948,8 @@ export function buildVillageDecorations(params: VillageDecorParams): VillageAtmo
     relicRingInner.rotation.x = 0.75 + Math.sin(elapsed * 0.9) * 0.2;
 
     // Warm living firelight & crystal pulse
-    relicLight.intensity = 2.0 + Math.sin(elapsed * 2.6) * 0.45;
-    dhuniLight.intensity = 2.5 + Math.sin(elapsed * 7.8) * 0.45 + Math.cos(elapsed * 13.2) * 0.25;
+    if (relicLight) relicLight.intensity = 2.0 + Math.sin(elapsed * 2.6) * 0.45;
+    if (dhuniLight) dhuniLight.intensity = 2.5 + Math.sin(elapsed * 7.8) * 0.45 + Math.cos(elapsed * 13.2) * 0.25;
 
     // Swimming Golden Koi Fish in Sacred Kund
     for (let i = 0; i < koiActors.length; i++) {

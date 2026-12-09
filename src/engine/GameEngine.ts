@@ -31,6 +31,7 @@ const _cowPos = new THREE.Vector3();
 const _cowNext = new THREE.Vector3();
 const _cowForward = new THREE.Vector3();
 const _toPlayer = new THREE.Vector3();
+const _toPlayerDir = new THREE.Vector3();
 
 // Closed rectangular road loop around Mandapa Square for the Cow + Animated Hand Cart
 const COW_LOOP_POINTS: [number, number][] = [
@@ -46,6 +47,12 @@ export class GameEngine {
   private audio: AudioManager;
   private quality: GraphicsQuality;
   private isSoftwareGl: boolean;
+  private isMobileDevice: boolean;
+  private dynamicDpr = 1;
+  private targetDprCap = 1.15;
+  private fpsAccumTime = 0;
+  private fpsFrames = 0;
+  private lastHudSignature = '';
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -138,10 +145,13 @@ export class GameEngine {
     const cw = Math.max(1, container.clientWidth || window.innerWidth);
     const ch = Math.max(1, container.clientHeight || window.innerHeight);
     const isMobile = cw < 900 || 'ontouchstart' in window;
+    this.isMobileDevice = isMobile;
 
-    // Renderer setup (enable crisp antialiasing on medium & high even on mobile so edges & textures stay razor-sharp)
+    // Renderer setup: avoid costly 4x MSAA on mobile low/medium so Android WebView runs silky smooth
+    const useAntialias =
+      !this.isSoftwareGl && (this.quality === 'high' || (!isMobile && this.quality !== 'low'));
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && this.quality !== 'low',
+      antialias: useAntialias,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -178,22 +188,23 @@ export class GameEngine {
     const hemi = new THREE.HemisphereLight(0xb8e0ff, 0x4d6b3c, 0.72);
     this.scene.add(hemi);
 
-    // Primary Crisp Sun (casts high-density soft shadows around Aryaveer & nearby village buildings)
+    // Primary Crisp Sun (real-time shadows on Desktop medium/high & Mobile high; crisp contact shadows on Mobile low/medium)
+    const enableShadows = !this.isSoftwareGl && (isMobile ? this.quality === 'high' : this.quality !== 'low');
     this.sunLight = new THREE.DirectionalLight(0xfff6e5, 2.02);
     this.sunLight.position.set(32, 46, 26);
-    this.sunLight.castShadow = !this.isSoftwareGl && this.quality !== 'low';
-    const shadowSize = this.quality === 'high' ? 2048 : isMobile ? 1024 : 2048;
+    this.sunLight.castShadow = enableShadows;
+    const shadowSize = isMobile ? 1024 : this.quality === 'high' ? 2048 : 1024;
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 110;
-    const d = isMobile ? 20 : 26;
+    const d = isMobile ? 18 : 26;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.025;
-    this.sunLight.shadow.radius = 2.0;
+    this.sunLight.shadow.radius = isMobile ? 1.5 : 2.0;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -289,26 +300,31 @@ export class GameEngine {
 
   private applyQualityToRenderer(): void {
     const isMobile = window.innerWidth < 900 || 'ontouchstart' in window;
+    this.isMobileDevice = isMobile;
     const dprCap = isMobile
       ? this.quality === 'low'
+        ? 0.92
+        : this.quality === 'medium'
+          ? 1.12
+          : 1.45
+      : this.quality === 'low'
         ? 1.25
         : this.quality === 'medium'
-          ? 1.75
-          : 2.0
-      : this.quality === 'low'
-        ? 1.35
-        : this.quality === 'medium'
-          ? 1.85
+          ? 1.65
           : 2.0;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, dprCap));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.quality !== 'low';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const nativeDpr = window.devicePixelRatio || 1;
+    this.targetDprCap = this.isSoftwareGl ? 1 : Math.min(nativeDpr, dprCap);
+    this.dynamicDpr = this.targetDprCap;
+    this.renderer.setPixelRatio(this.dynamicDpr);
+    const enableShadows = !this.isSoftwareGl && (isMobile ? this.quality === 'high' : this.quality !== 'low');
+    this.renderer.shadowMap.enabled = enableShadows;
+    this.renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
     this.quality = quality;
     this.applyQualityToRenderer();
-    this.sunLight.castShadow = !this.isSoftwareGl && quality !== 'low';
+    this.sunLight.castShadow = !this.isSoftwareGl && (this.isMobileDevice ? quality === 'high' : quality !== 'low');
   }
 
   public setModalOpen(open: boolean): void {
@@ -616,9 +632,32 @@ export class GameEngine {
       this.audio
     );
 
-    // Update Sun Shadow Target to track Aryaveer smoothly
-    this.sunLight.position.set(this.hero.position.x + 28, 42, this.hero.position.z + 24);
-    this.sunLight.target.position.copy(this.hero.position);
+    // Dynamic Auto-FPS Governor: smoothly scales resolution on Android if frame rate dips below 44 FPS
+    if (!this.isSoftwareGl && !this.isModalOpen && rawDt > 0 && rawDt < 0.25) {
+      this.fpsAccumTime += rawDt;
+      this.fpsFrames++;
+      if (this.fpsAccumTime >= 1.4) {
+        const avgFps = this.fpsFrames / this.fpsAccumTime;
+        this.fpsAccumTime = 0;
+        this.fpsFrames = 0;
+        const minDpr = this.isMobileDevice ? 0.78 : 0.95;
+        if (avgFps < 44 && this.dynamicDpr > minDpr + 0.01) {
+          this.dynamicDpr = Math.max(minDpr, Number((this.dynamicDpr - 0.08).toFixed(2)));
+          this.renderer.setPixelRatio(this.dynamicDpr);
+        } else if (avgFps > 55 && this.dynamicDpr < this.targetDprCap - 0.01) {
+          this.dynamicDpr = Math.min(this.targetDprCap, Number((this.dynamicDpr + 0.05).toFixed(2)));
+          this.renderer.setPixelRatio(this.dynamicDpr);
+        }
+      }
+    }
+
+    // Update Sun Shadow Target on a 2m snapped grid only when real-time shadows are active
+    if (this.sunLight.castShadow) {
+      const snapX = Math.round(this.hero.position.x * 0.5) * 2;
+      const snapZ = Math.round(this.hero.position.z * 0.5) * 2;
+      this.sunLight.position.set(snapX + 28, 42, snapZ + 24);
+      this.sunLight.target.position.set(snapX, 0, snapZ);
+    }
 
     // Update Third-Person Camera (slow gentle auto-follow + dynamic sprint FOV kick)
     const isMoving = Math.hypot(inX, inY) > 0.15;
@@ -630,8 +669,8 @@ export class GameEngine {
     // Check Landmark Mission Triggers & Proximity Interactables
     this.checkTriggersAndInteractions();
 
-    // Emit HUD state smoothly (~15Hz so React never slows the 60fps loop)
-    if (this.elapsed - this.lastHudEmit > 0.065) {
+    // Emit HUD state smoothly (~5Hz with dirty check so React never causes touch/joystick stutter)
+    if (this.elapsed - this.lastHudEmit > 0.2) {
       this.lastHudEmit = this.elapsed;
       this.emitHudSnapshot();
     }
@@ -927,7 +966,7 @@ export class GameEngine {
     const isInFront =
       distToPlayer < 4.8 &&
       distToPlayer > 0.1 &&
-      _toPlayer.clone().normalize().dot(_cowForward) > 0.45;
+      _toPlayerDir.copy(_toPlayer).normalize().dot(_cowForward) > 0.45;
 
     if (isInFront) {
       this.cowSpeedFactor = THREE.MathUtils.damp(this.cowSpeedFactor, 0, 7, dt);
@@ -1080,6 +1119,10 @@ export class GameEngine {
     let relAngle = camForwardYaw - worldBearing;
     while (relAngle > Math.PI) relAngle -= Math.PI * 2;
     while (relAngle < -Math.PI) relAngle += Math.PI * 2;
+
+    const sig = `${lvlInfo.level}|${this.hp}|${this.xp}|${this.coins}|${qt.name}|${questTargetDist}|${Math.round(relAngle * 14)}|${Math.round(this.hero.position.x * 2)}|${Math.round(this.hero.position.z * 2)}`;
+    if (sig === this.lastHudSignature) return;
+    this.lastHudSignature = sig;
 
     this.callbacks.onHudUpdate({
       name: 'Aryaveer',

@@ -234,21 +234,20 @@ func _apply_quality_preset(preset: String) -> void:
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = false
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.scaling_3d_scale = 0.85
+		vp.scaling_3d_scale = 0.80
 	elif preset == "high":
 		sun_light.shadow_enabled = true
-		sun_light.directional_shadow_max_distance = 135.0
+		sun_light.directional_shadow_max_distance = 115.0
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = true
-			world_env.environment.glow_intensity = 0.52
-		vp.msaa_3d = Viewport.MSAA_4X
+			world_env.environment.glow_intensity = 0.45
+		vp.msaa_3d = Viewport.MSAA_2X
 		vp.scaling_3d_scale = 1.0
 	else:
-		# Balanced default — silky 60 FPS on modern Android phones
+		# Balanced default — locked smooth 60 FPS on Android phones
 		sun_light.shadow_enabled = true
-		sun_light.directional_shadow_max_distance = 105.0
+		sun_light.directional_shadow_max_distance = 75.0
 		if world_env != null and world_env.environment != null:
-			world_env.environment.glow_enabled = true
-			world_env.environment.glow_intensity = 0.40
-		vp.msaa_3d = Viewport.MSAA_2X
-		vp.scaling_3d_scale = 0.95
+			world_env.environment.glow_enabled = false
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.scaling_3d_scale = 0.90

@@ -267,7 +267,7 @@ function cloneForWorld(template: THREE.Group, isRigged = false, castShadow = fal
     if (m.isMesh) {
       m.castShadow = castShadow;
       m.receiveShadow = true;
-      m.frustumCulled = false;
+      m.frustumCulled = !isRigged;
     }
   });
   return cloned;
@@ -621,7 +621,18 @@ export function buildAncientVillageWorld(
   const cowMixers: { mixer: THREE.AnimationMixer; root: THREE.Object3D; isCartPuller: boolean }[] = [];
   const disposables: { dispose: () => void }[] = [];
 
-  const maxLodDist = quality === 'low' ? 115 : quality === 'medium' ? 155 : 210;
+  const isMobile = typeof window !== 'undefined' && (window.innerWidth < 900 || 'ontouchstart' in window);
+  const maxLodDist = isMobile
+    ? quality === 'low'
+      ? 82
+      : quality === 'medium'
+        ? 112
+        : 155
+    : quality === 'low'
+      ? 115
+      : quality === 'medium'
+        ? 155
+        : 210;
 
   // Crisp Natural Daylight Sky Dome with Glowing Sun Disc & Soft Drifting Cumulus Clouds
   const skyUniforms = { uTime: { value: 0 } };
@@ -773,7 +784,15 @@ export function buildAncientVillageWorld(
   // =========================================================================
   // 1. MULTI-BIOME PROCEDURAL TERRAIN ("Jameen" 280m x 280m Village + Open Horizon Meadow)
   // =========================================================================
-  const terrainSegs = quality === 'low' ? 96 : 128;
+  const terrainSegs = isMobile
+    ? quality === 'low'
+      ? 60
+      : quality === 'medium'
+        ? 76
+        : 96
+    : quality === 'low'
+      ? 88
+      : 116;
   const terrainGeo = new THREE.PlaneGeometry(480, 480, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
@@ -1028,7 +1047,7 @@ export function buildAncientVillageWorld(
     { key: 'house_modern', x: 60, z: -98, rotY: -Math.PI * 0.88, scale: 0.8, ySink: 0.1 },
   ];
 
-  const enableEnvShadows = !isSoftwareGl && quality !== 'low';
+  const enableEnvShadows = !isSoftwareGl && (isMobile ? quality === 'high' : quality !== 'low');
   const tmpHouseBox = new THREE.Box3();
   const tmpHouseSize = new THREE.Vector3();
   const houseMatricesByKey: Record<string, THREE.Matrix4[]> = {};
@@ -1891,7 +1910,17 @@ export function buildAncientVillageWorld(
     return false;
   };
 
-  const grassCount = quality === 'low' ? 200 : quality === 'medium' ? 320 : 460;
+  const grassCount = isMobile
+    ? quality === 'low'
+      ? 90
+      : quality === 'medium'
+        ? 150
+        : 240
+    : quality === 'low'
+      ? 180
+      : quality === 'medium'
+        ? 290
+        : 420;
   const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
   grassInst.receiveShadow = false;
   const dummy = new THREE.Object3D();
@@ -1954,7 +1983,17 @@ export function buildAncientVillageWorld(
     roughness: 0.42,
   });
 
-  const flowerCount = quality === 'low' ? 95 : quality === 'medium' ? 165 : 240;
+  const flowerCount = isMobile
+    ? quality === 'low'
+      ? 45
+      : quality === 'medium'
+        ? 85
+        : 140
+    : quality === 'low'
+      ? 90
+      : quality === 'medium'
+        ? 150
+        : 220;
   const stemInst = new THREE.InstancedMesh(stemGeo, stemMat, flowerCount);
   const flowerInst = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount);
   let placedFlowers = 0;
@@ -2016,7 +2055,17 @@ export function buildAncientVillageWorld(
   // 10. ATMOSPHERIC GOLDEN POLLEN & SAKURA PETAL MOTES (1 GPU DRAW CALL)
   // =========================================================================
   const particleUniforms = { uTime: { value: 0 } };
-  const moteCount = quality === 'low' ? 105 : quality === 'medium' ? 170 : 235;
+  const moteCount = isMobile
+    ? quality === 'low'
+      ? 55
+      : quality === 'medium'
+        ? 95
+        : 150
+    : quality === 'low'
+      ? 100
+      : quality === 'medium'
+        ? 160
+        : 220;
   const motePositions = new Float32Array(moteCount * 3);
   const moteSeeds = new Float32Array(moteCount * 2);
   for (let i = 0; i < moteCount; i++) {

@@ -22,7 +22,20 @@ copy_if_exists() {
   fi
 }
 
-copy_if_exists "$SRC_IMG_DIR/file_00000000cf4081f4ab86ac7f81a1d0c2_7c639715.png" "$IMAGES_DIR/splash_art.png"
+LOGO_SRC="$SRC_IMG_DIR/file_000000006c5081fa8b10d7f9322ab21f_cc09e307.png"
+copy_if_exists "$LOGO_SRC" "$IMAGES_DIR/splash_art.png"
+copy_if_exists "$LOGO_SRC" "$ROOT_DIR/icon.png"
+if [[ -f "$LOGO_SRC" ]]; then
+  if command -v convert >/dev/null 2>&1; then
+    convert "$LOGO_SRC" -resize 192x192^ -gravity center -extent 192x192 "$ROOT_DIR/icon_192.png"
+    convert "$LOGO_SRC" -resize 328x328^ -gravity center -extent 328x328 -background "#040B1F" -gravity center -extent 432x432 "$ROOT_DIR/icon_432.png"
+    echo "  [OK] icon_192.png & icon_432.png (resized)"
+  else
+    cp -f "$LOGO_SRC" "$ROOT_DIR/icon_192.png"
+    cp -f "$LOGO_SRC" "$ROOT_DIR/icon_432.png"
+    echo "  [OK] icon_192.png & icon_432.png (copied)"
+  fi
+fi
 copy_if_exists "$SRC_IMG_DIR/file_00000000f3dc821198f08ccf95e91f9f_8d0b2051.png" "$IMAGES_DIR/slide_01.png"
 copy_if_exists "$SRC_IMG_DIR/file_00000000858882118d29cbeb6390bb69_2929a42b.png" "$IMAGES_DIR/slide_02.png"
 copy_if_exists "$SRC_IMG_DIR/file_00000000bf888211aee6e2e41b154c98_9136dbd0.png" "$IMAGES_DIR/slide_03.png"

@@ -7,7 +7,7 @@ interface LoadingScreenProps {
   onSafeModeSkip: () => void;
 }
 
-const INTRO_ARTWORK = '/assets/aistudio/file_00000000cf4081f4ab86ac7f81a1d0c2_7c639715.png';
+const GAME_LOGO = '/assets/aistudio/file_000000006c5081fa8b10d7f9322ab21f_cc09e307.png';
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress, onSafeModeSkip }) => {
   const pct = Math.max(2, Math.min(100, progress.percent));
@@ -17,10 +17,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress, onSafeMo
       {/* Matching Cosmic Hero Illustration Header */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[40vh] min-h-[220px] max-h-[360px] overflow-hidden">
         <img
-          src={INTRO_ARTWORK}
+          src={GAME_LOGO}
           alt="MindVerse Loading Backdrop"
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-[50%_14%] scale-[1.06] opacity-90"
+          className="w-full h-full object-cover object-[50%_22%] scale-[1.06] opacity-85"
         />
         <div
           className="absolute inset-0"
@@ -54,17 +54,14 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress, onSafeMo
 
       {/* Center Cosmic Loading Card */}
       <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center my-auto pt-[14vh] sm:pt-[15vh] mv-scale-in">
-        {/* Glowing Droplet Medallion */}
-        <div className="relative w-14 h-14 rounded-full bg-[#07112D] border-2 border-[#F6C953] flex items-center justify-center shadow-[0_0_28px_rgba(246,201,83,0.45)]">
-          <svg viewBox="0 0 64 64" className="w-8 h-8" aria-hidden="true">
-            <path
-              d="M32 10 C39 22, 47 30, 45 42 C43 50, 37 54, 32 55 C27 54, 21 50, 19 42 C17 30, 25 22, 32 10 Z"
-              fill="#2563EB"
-              stroke="#FFE79E"
-              strokeWidth="2"
-            />
-            <circle cx="32" cy="37" r="4" fill="#FDE68A" />
-          </svg>
+        {/* Glowing Official MindVerse Medallion */}
+        <div className="relative w-20 h-20 rounded-2xl bg-[#07112D] border-2 border-[#F6C953] overflow-hidden shadow-[0_0_32px_rgba(246,201,83,0.48)]">
+          <img
+            src={GAME_LOGO}
+            alt="MindVerse Logo"
+            className="w-full h-full object-cover"
+          />
+          <div className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ring-[#FFF3C4]/45" />
         </div>
 
         <h1 className="mt-2 font-display text-3xl sm:text-4xl font-extrabold tracking-[0.08em] bg-gradient-to-b from-[#FFF7CE] via-[#F4C857] to-[#B77C1B] bg-clip-text text-transparent">

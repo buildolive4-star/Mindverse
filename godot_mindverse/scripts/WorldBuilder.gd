@@ -379,6 +379,8 @@ func _tune_glb_materials(node: Node, cast_shadows: bool = true) -> void:
 		if cur is MeshInstance3D:
 			var mi := cur as MeshInstance3D
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 135.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		for child in cur.get_children():
 			stack.append(child)
 
@@ -961,7 +963,7 @@ func _build_village_trees() -> void:
 	]
 	for i in range(trees.size()):
 		var t: Dictionary = trees[i]
-		_spawn_glb(str(t["k"]), t["p"], float(i) * 1.15, float(t["h"]), 0.16, true)
+		_spawn_glb(str(t["k"]), t["p"], float(i) * 1.15, float(t["h"]), 0.16, false)
 
 
 # ------------------------------------------------------------------------------

@@ -46,6 +46,35 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Apply MindVerse App Launcher Icon
+        run: |
+          LOGO="public/assets/aistudio/file_000000006c5081fa8b10d7f9322ab21f_cc09e307.png"
+          if [ -f "$LOGO" ]; then
+            if ! command -v convert >/dev/null 2>&1; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+            fi
+            RES="android/app/src/main/res"
+            declare -A SIZES=( ["mdpi"]=48 ["hdpi"]=72 ["xhdpi"]=96 ["xxhdpi"]=144 ["xxxhdpi"]=192 )
+            declare -A FG_SIZES=( ["mdpi"]=108 ["hdpi"]=162 ["xhdpi"]=216 ["xxhdpi"]=324 ["xxxhdpi"]=432 )
+            for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+              mkdir -p "$RES/mipmap-$d"
+              s="${SIZES[$d]}"
+              fg="${FG_SIZES[$d]}"
+              inner=$(( fg * 76 / 100 ))
+              convert "$LOGO" -resize "${s}x${s}^" -gravity center -extent "${s}x${s}" "$RES/mipmap-$d/ic_launcher.png"
+              convert "$LOGO" -resize "${s}x${s}^" -gravity center -extent "${s}x${s}" "$RES/mipmap-$d/ic_launcher_round.png"
+              convert "$LOGO" -resize "${inner}x${inner}^" -gravity center -extent "${inner}x${inner}" -background none -gravity center -extent "${fg}x${fg}" "$RES/mipmap-$d/ic_launcher_foreground.png"
+            done
+            mkdir -p "$RES/values"
+            cat > "$RES/values/ic_launcher_background.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#040B1F</color>
+          </resources>
+          EOF
+            echo "Applied custom MindVerse Android launcher icons!"
+          fi
+
       - name: Configure AndroidManifest for 3D WebGL & network assets
         run: |
           node -e '

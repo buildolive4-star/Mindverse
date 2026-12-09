@@ -19,13 +19,21 @@ function yieldToMain(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function isMobileViewport(): boolean {
+  return typeof window !== 'undefined' && (window.innerWidth < 900 || 'ontouchstart' in window);
+}
+
 function getMaxTextureDim(spec: GlbAssetSpec, quality: GraphicsQuality): number {
+  const mobile = isMobileViewport();
   if (spec.isHero || spec.category === 'npc') {
-    return quality === 'low' ? 1024 : 1024;
+    if (mobile) return quality === 'low' ? 512 : quality === 'medium' ? 768 : 1024;
+    return 1024;
   }
   if (spec.category === 'house' || spec.category === 'cow' || spec.category === 'cart' || spec.category === 'gate') {
+    if (mobile) return quality === 'high' ? 768 : 512;
     return quality === 'low' ? 768 : 1024;
   }
+  if (mobile) return quality === 'low' ? 256 : quality === 'medium' ? 512 : 768;
   if (quality === 'low') return 512;
   return 1024;
 }
@@ -152,7 +160,7 @@ function downscaleTexture(
   resized.generateMipmaps = true;
   resized.minFilter = THREE.LinearMipmapLinearFilter;
   resized.magFilter = THREE.LinearFilter;
-  resized.anisotropy = 8;
+  resized.anisotropy = isMobileViewport() ? 4 : 8;
   resized.needsUpdate = true;
 
   return resized;
@@ -331,8 +339,8 @@ function optimizeMaterialsInObject(root: THREE.Object3D, maxTexDim: number, asse
         std.envMapIntensity = 0.55;
       }
 
-      // Ensure crisp anisotropic sharpness on untouched textures as well
-      if (std.map) std.map.anisotropy = Math.max(std.map.anisotropy || 1, 8);
+      // Ensure crisp anisotropic sharpness balanced for mobile GPU texture bandwidth
+      if (std.map) std.map.anisotropy = Math.min(isMobileViewport() ? 4 : 8, Math.max(std.map.anisotropy || 1, 4));
       std.needsUpdate = true;
     });
   });
@@ -344,16 +352,34 @@ function optimizeMaterialsInObject(root: THREE.Object3D, maxTexDim: number, asse
 }
 
 function getTargetTriangles(assetKey: string, quality: GraphicsQuality): number | null {
-  // ONLY decimate the 5 ultra-high-poly instanced Tripo sculpts (30k–197k tris each).
-  // Never simplify hero, npc_knight, houses (old/minka/modern/abandoned), cow, carts, or gate!
-  const mult = quality === 'low' ? 0.72 : quality === 'medium' ? 1.0 : 1.3;
-  const baseTargets: Record<string, number> = {
-    tree_emerald: 18000,
-    tree_ancient: 18000,
-    house_tripo: 28000,
-    rock_pile: 4200,
-    pink_crystal: 3600,
-  };
+  // Decimate the 5 ultra-high-poly instanced Tripo sculpts aggressively on mobile so GPUs stay at 50–60 FPS.
+  const mobile = isMobileViewport();
+  const mult = mobile
+    ? quality === 'low'
+      ? 0.65
+      : quality === 'medium'
+        ? 0.88
+        : 1.25
+    : quality === 'low'
+      ? 0.72
+      : quality === 'medium'
+        ? 1.0
+        : 1.3;
+  const baseTargets: Record<string, number> = mobile
+    ? {
+        tree_emerald: 5200,
+        tree_ancient: 5800,
+        house_tripo: 9500,
+        rock_pile: 1600,
+        pink_crystal: 1400,
+      }
+    : {
+        tree_emerald: 14000,
+        tree_ancient: 14000,
+        house_tripo: 22000,
+        rock_pile: 3600,
+        pink_crystal: 3000,
+      };
   const base = baseTargets[assetKey];
   return base ? Math.round(base * mult) : null;
 }

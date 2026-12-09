@@ -23,7 +23,7 @@ interface SplashMenuProps {
   hasSavedProgress: boolean;
 }
 
-const INTRO_ARTWORK = '/assets/aistudio/file_00000000cf4081f4ab86ac7f81a1d0c2_7c639715.png';
+const GAME_LOGO = '/assets/aistudio/file_000000006c5081fa8b10d7f9322ab21f_cc09e307.png';
 
 export const SplashMenu: React.FC<SplashMenuProps> = ({
   quality,
@@ -72,10 +72,10 @@ export const SplashMenu: React.FC<SplashMenuProps> = ({
       {/* Cosmic Hero Illustration Backdrop (Top Portion Framed Seamlessly into Midnight Sapphire) */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[40vh] min-h-[210px] max-h-[380px] overflow-hidden">
         <img
-          src={INTRO_ARTWORK}
-          alt="MindVerse Cosmic Materia Medica Artwork"
+          src={GAME_LOGO}
+          alt="MindVerse Official Logo Backdrop"
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-[50%_13%] scale-[1.06] opacity-95"
+          className="w-full h-full object-cover object-[50%_22%] scale-[1.06] opacity-90"
         />
         {/* Seamless dark-navy gradient veil blending illustration cleanly into UI */}
         <div
@@ -117,23 +117,12 @@ export const SplashMenu: React.FC<SplashMenuProps> = ({
       {/* Top Header Bar: Golden Brain Crest + Title + Circular Settings & Bell Controls */}
       <header className="relative z-20 w-full max-w-xl mx-auto px-4 pt-3 sm:pt-5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-full bg-[#091536]/85 border border-[#E6B84D]/55 flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(230,184,77,0.28)]">
-            <svg viewBox="0 0 36 36" className="w-5 h-5" aria-hidden="true">
-              <path
-                d="M17 7 C12 7, 9 10, 9 14 C7 16, 7 20, 9 22 C9 26, 12 29, 17 29 Z M19 7 C24 7, 27 10, 27 14 C29 16, 29 20, 27 22 C27 26, 24 29, 19 29 Z"
-                fill="none"
-                stroke="#F6C953"
-                strokeWidth="1.7"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M13 13 C15 13, 15 16, 13 17 M23 13 C21 13, 21 16, 23 17 M13 21 C15 21, 15 24, 13 25 M23 21 C21 21, 21 24, 23 25"
-                fill="none"
-                stroke="#FFE89E"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-              />
-            </svg>
+          <div className="w-10 h-10 rounded-xl bg-[#091536]/90 border border-[#E6B84D]/70 overflow-hidden shrink-0 shadow-[0_0_16px_rgba(230,184,77,0.35)]">
+            <img
+              src={GAME_LOGO}
+              alt="MindVerse Logo"
+              className="w-full h-full object-cover"
+            />
           </div>
           <div className="text-[10px] sm:text-[11px] leading-tight tracking-[0.12em] uppercase font-bold text-[#F5D98E] truncate">
             <div>Homeopathic Materia Medica - 3D</div>
@@ -163,25 +152,14 @@ export const SplashMenu: React.FC<SplashMenuProps> = ({
 
       {/* Main Centered RPG Title & Controls Stack */}
       <main className="relative z-10 w-full max-w-md mx-auto px-4 sm:px-5 pt-[11vh] sm:pt-[16vh] pb-5 flex flex-col items-center text-center my-auto mv-fade-up">
-        {/* Glowing Golden-Ringed Sapphire Droplet Crest */}
-        <div className="relative w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full bg-[#07112D] border-2 border-[#F6C953] flex items-center justify-center shadow-[0_0_32px_rgba(246,201,83,0.48),inset_0_0_14px_rgba(246,201,83,0.28)]">
-          <div className="absolute inset-1 rounded-full border border-[#FFE89E]/45" />
-          <svg viewBox="0 0 64 64" className="w-10 h-10 sm:w-11 sm:h-11" aria-label="MindVerse Droplet Crest">
-            <path
-              d="M32 10 C39 22, 47 30, 45 42 C43 50, 37 54, 32 55 C27 54, 21 50, 19 42 C17 30, 25 22, 32 10 Z"
-              fill="url(#mvDropGrad)"
-              stroke="#FFE79E"
-              strokeWidth="2"
-            />
-            <circle cx="32" cy="37" r="4.5" fill="#FDE68A" />
-            <defs>
-              <linearGradient id="mvDropGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#4F46E5" />
-                <stop offset="55%" stopColor="#1D4ED8" />
-                <stop offset="100%" stopColor="#1E1B4B" />
-              </linearGradient>
-            </defs>
-          </svg>
+        {/* Glowing Gold-Framed Official MindVerse Emblem */}
+        <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-[#07112D] border-2 border-[#F6C953] overflow-hidden shadow-[0_0_36px_rgba(246,201,83,0.52),0_10px_28px_rgba(0,0,0,0.65)]">
+          <img
+            src={GAME_LOGO}
+            alt="MindVerse Official Emblem"
+            className="w-full h-full object-cover"
+          />
+          <div className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ring-[#FFF3C4]/50" />
         </div>
 
         {/* Embossed Metallic Gold MINDVERSE Display Wordmark */}
@@ -334,7 +312,7 @@ export const SplashMenu: React.FC<SplashMenuProps> = ({
                   </span>
                 </button>
                 <p className="text-xs text-[#CBD5E1]/75 leading-relaxed">
-                  Balanced preset enables crisp antialiasing and high-detail stone &amp; wood textures tuned for smooth Android gameplay.
+                  Balanced preset uses adaptive resolution scaling and batched geometry for silky-smooth 60 FPS Android gameplay without stutter.
                 </p>
               </div>
             ) : (
