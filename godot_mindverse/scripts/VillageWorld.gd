@@ -27,9 +27,88 @@ func _ready() -> void:
 	ui.quality_changed.connect(_apply_quality_preset)
 	GameState.mission_completed.connect(_on_mission_completed)
 
+	_setup_cinematic_sky()
 	_apply_quality_preset(GameState.quality)
 	_refresh_quest_beacon()
 	ui.show_toast("Welcome to Ancient Knowledge Village! Walk to Mandapa Square ahead.")
+
+
+func _setup_cinematic_sky() -> void:
+	if world_env == null or world_env.environment == null:
+		return
+	var sky_shader := Shader.new()
+	sky_shader.code = """
+shader_type sky;
+
+float hash2(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 34.45);
+	return fract(p.x * p.y);
+}
+
+float snoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x),
+		mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x),
+		u.y
+	);
+}
+
+float fbm(vec2 p) {
+	return 0.62 * snoise(p) + 0.38 * snoise(p * 2.18 + vec2(4.2, -2.7));
+}
+
+void sky() {
+	vec3 dir = normalize(EYEDIR);
+	float h = clamp(dir.y, 0.0, 1.0);
+	vec3 horizon_col = vec3(0.84, 0.92, 0.99);
+	vec3 mid_col = vec3(0.36, 0.66, 0.94);
+	vec3 top_col = vec3(0.11, 0.36, 0.80);
+	vec3 ground_col = vec3(0.34, 0.48, 0.27);
+
+	vec3 col = mix(horizon_col, mid_col, smoothstep(0.0, 0.28, h));
+	col = mix(col, top_col, smoothstep(0.24, 0.82, h));
+	if (dir.y < 0.0) {
+		col = mix(horizon_col, ground_col, smoothstep(0.0, -0.35, dir.y));
+	}
+
+	// Golden Sun Disc + Rayleigh Atmospheric Corona
+	vec3 sun_dir = normalize(LIGHT0_DIRECTION);
+	float sun_cos = max(dot(dir, sun_dir), 0.0);
+	float corona = pow(sun_cos, 8.0) * 0.30 + pow(sun_cos, 72.0) * 0.65;
+	float disc = smoothstep(0.9972, 0.9990, sun_cos);
+	col += vec3(1.0, 0.86, 0.56) * corona;
+	col = mix(col, vec3(1.0, 0.98, 0.92) * 1.4, disc);
+
+	// Soft Sunlit Volumetric-Feel Drifting Cumulus Clouds
+	if (dir.y > 0.025) {
+		vec2 uv = dir.xz / (dir.y + 0.22) * 0.95 + vec2(TIME * 0.011, TIME * 0.005);
+		float c1 = fbm(uv);
+		float c2 = snoise(uv * 3.4 - vec2(TIME * 0.008, 0.0));
+		float cloud = c1 * 0.78 + c2 * 0.22;
+		float mask = smoothstep(0.49, 0.74, cloud) * smoothstep(0.025, 0.24, dir.y);
+		vec3 cloud_shadow = vec3(0.76, 0.84, 0.93);
+		vec3 cloud_lit = vec3(1.0, 0.97, 0.91);
+		vec3 cloud_col = mix(cloud_shadow, cloud_lit, smoothstep(0.50, 0.78, cloud));
+		cloud_col += vec3(0.26, 0.17, 0.06) * pow(sun_cos, 4.0);
+		col = mix(col, cloud_col, mask * 0.72);
+	}
+
+	// Subtle warm golden horizon haze
+	float haze = pow(1.0 - h, 5.0) * (0.28 + 0.35 * pow(sun_cos, 3.0));
+	col = mix(col, vec3(0.95, 0.93, 0.87), clamp(haze, 0.0, 0.55));
+
+	COLOR = col;
+}
+"""
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = sky_shader
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	world_env.environment.sky = sky
 
 
 func _process(delta: float) -> void:
@@ -234,24 +313,29 @@ func _apply_quality_preset(preset: String) -> void:
 		sun_light.shadow_enabled = false
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = false
+			world_env.environment.fog_sun_scatter = 0.22
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.scaling_3d_scale = 0.88
 	elif preset == "high":
 		sun_light.shadow_enabled = true
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		sun_light.directional_shadow_max_distance = 125.0
+		sun_light.directional_shadow_max_distance = 128.0
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = true
-			world_env.environment.glow_intensity = 0.48
+			world_env.environment.glow_intensity = 0.46
+			world_env.environment.fog_sun_scatter = 0.45
 		vp.msaa_3d = Viewport.MSAA_2X
 		vp.scaling_3d_scale = 1.0
 	else:
-		# Balanced default — locked native 1.0 resolution + FXAA + 2-split soft sun shadows + subtle bloom
+		# Balanced default — locked native 1.0 resolution + FXAA + 2-split soft sun shadows + cinematic bloom
 		sun_light.shadow_enabled = true
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun_light.directional_shadow_max_distance = 95.0
+		sun_light.directional_shadow_max_distance = 98.0
 		if world_env != null and world_env.environment != null:
 			world_env.environment.glow_enabled = true
-			world_env.environment.glow_intensity = 0.36
+			world_env.environment.glow_intensity = 0.38
+			world_env.environment.fog_sun_scatter = 0.42
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.scaling_3d_scale = 1.0
+	if builder != null and builder.has_method("set_visual_quality"):
+		builder.set_visual_quality(preset)

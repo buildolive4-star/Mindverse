@@ -40,8 +40,19 @@ var birds: Array[Dictionary] = []
 var _time_acc: float = 0.0
 var player_ref: Node3D = null
 
+# Unreal-level mobile foliage, atmospheric particles & contact shadow MultiMeshes
+var _grass_mmi: MultiMeshInstance3D = null
+var _flower_mmi: MultiMeshInstance3D = null
+var _petals_mmi: MultiMeshInstance3D = null
+var _motes_mmi: MultiMeshInstance3D = null
+var _hero_lights: Array[OmniLight3D] = []
+var _contact_shadow_spots: Array[Dictionary] = []
+var _house_footprints: Array[Vector3] = []
+
 
 func build_village() -> void:
+	_contact_shadow_spots.clear()
+	_house_footprints.clear()
 	_build_ground_and_roads()
 	_build_mandapa_square()
 	_build_south_and_north_gates()
@@ -58,12 +69,43 @@ func build_village() -> void:
 	_build_torana_arches()
 	_build_lanterns()
 	_build_village_trees()
+	_build_contact_shadows()
+	_build_multimesh_grass_and_flowers()
+	_build_atmospheric_particles()
+	_build_hero_accent_lights()
 	_build_npcs()
 	_build_living_cow_and_cart()
 	_build_quest_beacon()
 	_build_soaring_birds()
 	set_scroll_collected(GameState.scroll_collected)
 	set_north_gate_unlocked(GameState.is_chapter_complete())
+
+
+func set_visual_quality(preset: String) -> void:
+	if _grass_mmi != null and _grass_mmi.multimesh != null:
+		if preset == "low":
+			_grass_mmi.visible = false
+		elif preset == "high":
+			_grass_mmi.visible = true
+			_grass_mmi.multimesh.visible_instance_count = _grass_mmi.multimesh.instance_count
+			_grass_mmi.visibility_range_end = 92.0
+		else:
+			_grass_mmi.visible = true
+			_grass_mmi.multimesh.visible_instance_count = mini(960, _grass_mmi.multimesh.instance_count)
+			_grass_mmi.visibility_range_end = 74.0
+	if _flower_mmi != null and _flower_mmi.multimesh != null:
+		_flower_mmi.visible = preset != "low"
+		if preset == "high":
+			_flower_mmi.multimesh.visible_instance_count = _flower_mmi.multimesh.instance_count
+		else:
+			_flower_mmi.multimesh.visible_instance_count = mini(210, _flower_mmi.multimesh.instance_count)
+	if _petals_mmi != null:
+		_petals_mmi.visible = preset != "low"
+	if _motes_mmi != null:
+		_motes_mmi.visible = preset != "low"
+	for hl in _hero_lights:
+		if hl != null:
+			hl.visible = preset != "low"
 
 
 func _process(delta: float) -> void:
@@ -117,15 +159,21 @@ func _process(delta: float) -> void:
 		node.position = next_pos
 		node.rotation.y = -ang
 
-	# Soaring sky birds
+	# Soaring sky birds with organic wing flaps
 	for b in birds:
 		var bnode: Node3D = b["node"]
-		var ang := _time_acc * float(b["speed"]) + float(b["phase"])
+		var ph := float(b["phase"])
+		var ang := _time_acc * float(b["speed"]) + ph
 		var r := float(b["radius"])
 		var cx := float(b["cx"])
 		var cz := float(b["cz"])
-		bnode.position = Vector3(cx + cos(ang) * r, float(b["alt"]) + sin(_time_acc * 1.4 + float(b["phase"])) * 1.8, cz + sin(ang) * r)
+		bnode.position = Vector3(cx + cos(ang) * r, float(b["alt"]) + sin(_time_acc * 1.4 + ph) * 1.8, cz + sin(ang) * r)
 		bnode.rotation.y = -ang + PI * 0.5
+		var flap := sin(_time_acc * 5.8 + ph * 2.3) * 0.34
+		if b.has("lw") and b["lw"] != null:
+			(b["lw"] as Node3D).rotation.z = 0.18 + flap
+		if b.has("rw") and b["rw"] != null:
+			(b["rw"] as Node3D).rotation.z = -0.18 - flap
 
 
 func ring_temple_bell() -> void:
@@ -208,66 +256,84 @@ void vertex() {
 
 void fragment() {
 	vec2 p = world_pos.xz;
-	float n1 = noise2d(p * 0.045);
-	float n2 = noise2d(p * 0.22);
-	float n3 = noise2d(p * 1.15);
+	float n1 = noise2d(p * 0.042);
+	float n2 = noise2d(p * 0.24);
+	float n3 = noise2d(p * 1.45);
+	float n3_dx = noise2d((p + vec2(0.18, 0.0)) * 1.45);
+	float n3_dz = noise2d((p + vec2(0.0, 0.18)) * 1.45);
 
-	// Lush warm sunlit meadow grass
-	vec3 grass_dark = vec3(0.24, 0.48, 0.19);
-	vec3 grass_mid  = vec3(0.36, 0.62, 0.24);
-	vec3 grass_sun  = vec3(0.49, 0.69, 0.29);
-	vec3 grass_col = mix(grass_dark, grass_mid, n1);
-	grass_col = mix(grass_col, grass_sun, n2 * 0.55);
-	grass_col += (n3 - 0.5) * 0.04;
+	// Rich multi-tone sunlit meadow grass with wild clover & warm soil variation
+	vec3 grass_deep = vec3(0.19, 0.43, 0.15);
+	vec3 grass_mid  = vec3(0.32, 0.59, 0.21);
+	vec3 grass_sun  = vec3(0.47, 0.68, 0.26);
+	vec3 grass_col = mix(grass_deep, grass_mid, n1);
+	grass_col = mix(grass_col, grass_sun, n2 * 0.62);
+	grass_col += (n3 - 0.5) * 0.06;
 
 	// Stone avenues & courtyards mask
 	float road = 0.0;
-	// Main North-South Avenue (x in [-4.5, 4.5], z in [-126, 94])
 	if (p.y > -126.0 && p.y < 94.0) {
-		road = max(road, 1.0 - smoothstep(3.6, 5.2, abs(p.x)));
+		road = max(road, 1.0 - smoothstep(3.6, 5.4, abs(p.x)));
 	}
-	// Main East-West Avenue (z in [-4.5, 4.5], x in [-96, 96])
 	if (abs(p.x) < 96.0) {
-		road = max(road, 1.0 - smoothstep(3.6, 5.2, abs(p.y)));
+		road = max(road, 1.0 - smoothstep(3.6, 5.4, abs(p.y)));
 	}
-	// Central Mandapa Square plaza
-	road = max(road, 1.0 - smoothstep(12.2, 14.2, length(p)));
-	// South Fountain Plaza
-	road = max(road, 1.0 - smoothstep(10.0, 12.2, length(p - vec2(0.0, 78.0))));
-	// Rishi Ashram courtyard + connecting path
-	road = max(road, 1.0 - smoothstep(7.5, 9.5, length(p - vec2(-25.0, -12.0))));
+	road = max(road, 1.0 - smoothstep(12.2, 14.4, length(p)));
+	road = max(road, 1.0 - smoothstep(10.0, 12.4, length(p - vec2(0.0, 78.0))));
+	road = max(road, 1.0 - smoothstep(7.5, 9.7, length(p - vec2(-25.0, -12.0))));
 	if (p.x > -28.0 && p.x < 0.0) {
-		road = max(road, 1.0 - smoothstep(2.0, 3.2, abs(p.y + 11.0)));
+		road = max(road, 1.0 - smoothstep(2.0, 3.4, abs(p.y + 11.0)));
 	}
-	// Knowledge House plaza + spur
-	road = max(road, 1.0 - smoothstep(7.0, 9.0, length(p - vec2(22.0, -22.0))));
+	road = max(road, 1.0 - smoothstep(7.0, 9.2, length(p - vec2(22.0, -22.0))));
 	if (p.x > 0.0 && p.x < 24.0) {
-		road = max(road, 1.0 - smoothstep(2.0, 3.2, abs(p.y + 20.0)));
+		road = max(road, 1.0 - smoothstep(2.0, 3.4, abs(p.y + 20.0)));
 	}
-	// Market square
-	road = max(road, 1.0 - smoothstep(8.0, 10.5, length(p - vec2(28.0, 8.0))));
-	// Temple courtyard
-	road = max(road, 1.0 - smoothstep(10.5, 12.8, length(p - vec2(0.0, -44.0))));
-	// Outer boulevard ring at +/-46m
+	road = max(road, 1.0 - smoothstep(8.0, 10.6, length(p - vec2(28.0, 8.0))));
+	road = max(road, 1.0 - smoothstep(10.5, 13.0, length(p - vec2(0.0, -44.0))));
 	if (abs(p.x) < 49.0 && abs(p.y) < 49.0) {
-		float ring_x = 1.0 - smoothstep(2.2, 3.4, abs(abs(p.x) - 46.0));
-		float ring_z = 1.0 - smoothstep(2.2, 3.4, abs(abs(p.y) - 45.0));
-		road = max(road, max(ring_x, ring_z) * 0.88);
+		float ring_x = 1.0 - smoothstep(2.2, 3.6, abs(abs(p.x) - 46.0));
+		float ring_z = 1.0 - smoothstep(2.2, 3.6, abs(abs(p.y) - 45.0));
+		road = max(road, max(ring_x, ring_z) * 0.90);
 	}
+	road = clamp(road, 0.0, 1.0);
 
-	// Warm carved sandstone cobblestone pattern
-	vec2 tile_uv = p * 0.95;
+	// Natural warm sandy dirt verge along cobblestone road borders
+	float edge_dirt = smoothstep(0.05, 0.35, road) * (1.0 - smoothstep(0.45, 0.85, road));
+	vec3 dirt_col = vec3(0.56, 0.48, 0.34) + (n3 - 0.5) * 0.05;
+	grass_col = mix(grass_col, dirt_col, edge_dirt * 0.72);
+
+	// Warm staggered hand-carved sandstone cobblestones with deep mortar & micro-relief
+	vec2 tile_uv = p * 0.92;
+	float row_idx = floor(tile_uv.y);
+	tile_uv.x += mod(row_idx, 2.0) * 0.5;
 	vec2 tile_id = floor(tile_uv);
 	vec2 tile_f = fract(tile_uv);
-	float seam = smoothstep(0.04, 0.11, tile_f.x) * smoothstep(0.04, 0.11, 1.0 - tile_f.x)
-		* smoothstep(0.04, 0.11, tile_f.y) * smoothstep(0.04, 0.11, 1.0 - tile_f.y);
-	float tone = hash21(tile_id) * 0.11 - 0.05;
-	vec3 stone_base = vec3(0.76, 0.70, 0.59) + vec3(tone);
-	vec3 grout = vec3(0.51, 0.47, 0.40);
+	float sx = smoothstep(0.04, 0.13, tile_f.x) * smoothstep(0.04, 0.13, 1.0 - tile_f.x);
+	float sy = smoothstep(0.04, 0.13, tile_f.y) * smoothstep(0.04, 0.13, 1.0 - tile_f.y);
+	float seam = sx * sy;
+	float tone = hash21(tile_id) * 0.14 - 0.06;
+	vec3 stone_base = vec3(0.79, 0.72, 0.60) + vec3(tone, tone * 0.92, tone * 0.80) + (n3 - 0.5) * 0.04;
+	vec3 grout = vec3(0.42, 0.40, 0.31);
 	vec3 cobble = mix(grout, stone_base, seam);
 
-	ALBEDO = mix(grass_col, cobble, clamp(road, 0.0, 1.0));
-	ROUGHNESS = mix(0.92, 0.76, clamp(road, 0.0, 1.0));
+	// Procedural tangent-space micro-normal (beveled cobblestones + textured meadow turf)
+	float bx = (smoothstep(0.04, 0.14, tile_f.x) - smoothstep(0.86, 0.96, tile_f.x)) * 0.55;
+	float by = (smoothstep(0.04, 0.14, tile_f.y) - smoothstep(0.86, 0.96, tile_f.y)) * 0.55;
+	vec2 grass_grad = vec2(n3 - n3_dx, n3 - n3_dz) * 1.4;
+	vec2 stone_grad = vec2(bx + (n3 - n3_dx) * 0.45, by + (n3 - n3_dz) * 0.45);
+	vec2 ng = mix(grass_grad, stone_grad, road);
+	NORMAL_MAP = vec3(clamp(ng.x * 0.5 + 0.5, 0.0, 1.0), clamp(ng.y * 0.5 + 0.5, 0.0, 1.0), 1.0);
+	NORMAL_MAP_DEPTH = mix(0.55, 0.92, road);
+
+	// Subtle drifting sunlit cloud dappling across the village landscape
+	float cloud_drift = noise2d(p * 0.014 + vec2(TIME * 0.032, TIME * 0.016));
+	float cloud_shade = mix(0.88, 1.04, smoothstep(0.32, 0.72, cloud_drift));
+
+	ALBEDO = mix(grass_col, cobble, smoothstep(0.25, 0.75, road)) * cloud_shade;
+	ROUGHNESS = mix(0.92 - n2 * 0.08, mix(0.92, 0.64, seam), road);
+	SPECULAR = mix(0.22, 0.52, road * seam);
+	AO = mix(0.92 + n3 * 0.08, mix(0.60, 1.0, seam), road);
+	AO_LIGHT_AFFECT = 0.72;
 	METALLIC = 0.0;
 }
 """
@@ -284,21 +350,66 @@ func _create_water_material() -> ShaderMaterial:
 shader_type spatial;
 render_mode blend_mix, specular_schlick_ggx;
 
+varying vec3 world_pos;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
 void fragment() {
-	vec2 uv = UV * 14.0;
-	float wave = sin(uv.x + TIME * 1.8) * cos(uv.y - TIME * 1.4) * 0.5 + 0.5;
-	float shimmer = sin(uv.x * 2.3 - TIME * 2.4 + uv.y * 1.9) * 0.5 + 0.5;
-	vec3 deep = vec3(0.06, 0.36, 0.54);
-	vec3 shallow = vec3(0.14, 0.62, 0.76);
-	ALBEDO = mix(deep, shallow, wave * 0.6 + shimmer * 0.25);
-	ROUGHNESS = 0.12;
-	METALLIC = 0.18;
-	ALPHA = 0.88;
+	vec2 p = world_pos.xz;
+	// Dual scrolling wave octaves for crisp specular sun glints
+	float w1 = sin(p.x * 1.45 + TIME * 1.9 + cos(p.y * 1.15 - TIME * 1.3));
+	float w2 = cos(p.y * 2.15 - TIME * 2.3 + sin(p.x * 1.75 + TIME * 1.6));
+	float caustic = pow(clamp((w1 * 0.5 + 0.5) * (w2 * 0.5 + 0.5), 0.0, 1.0), 1.8);
+
+	// Procedural ripple normal map for Unreal-style sun sparkles
+	float nx = cos(p.x * 2.4 + TIME * 2.1) * 0.16 + sin(p.y * 3.1 - TIME * 2.6) * 0.12;
+	float ny = sin(p.y * 2.3 - TIME * 1.9) * 0.16 + cos(p.x * 3.2 + TIME * 2.4) * 0.12;
+	NORMAL_MAP = vec3(nx * 0.5 + 0.5, ny * 0.5 + 0.5, 1.0);
+	NORMAL_MAP_DEPTH = 0.65;
+
+	// View-angle Fresnel sky reflection + turquoise depths + shore foam rim
+	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2);
+	float edge_dist = max(abs(UV.x - 0.5), abs(UV.y - 0.5)) * 2.0;
+	float shore_foam = smoothstep(0.84, 0.98, edge_dist) * (0.55 + 0.45 * sin(TIME * 2.8 + p.x * 2.0 + p.y * 2.0));
+
+	vec3 deep_col = vec3(0.04, 0.31, 0.49);
+	vec3 shallow_col = vec3(0.11, 0.58, 0.72);
+	vec3 sky_refl = vec3(0.68, 0.88, 0.99);
+	vec3 water_col = mix(deep_col, shallow_col, 0.35 + caustic * 0.65);
+	water_col = mix(water_col, sky_refl, clamp(fresnel * 0.78, 0.0, 0.78));
+	water_col = mix(water_col, vec3(0.92, 0.97, 0.99), shore_foam * 0.48);
+
+	ALBEDO = water_col;
+	ROUGHNESS = 0.07;
+	SPECULAR = 0.85;
+	METALLIC = 0.12;
+	ALPHA = clamp(0.84 + fresnel * 0.14 + shore_foam * 0.12, 0.82, 0.97);
 }
 """
 	var sm := ShaderMaterial.new()
 	sm.shader = shader
 	return sm
+
+
+func _get_detail_normal_tex(freq: float, bump_str: float) -> NoiseTexture2D:
+	var cache_key := "ntex_%.2f_%.1f" % [freq, bump_str]
+	if _mat_cache.has(cache_key):
+		return _mat_cache[cache_key]
+	var fnl := FastNoiseLite.new()
+	fnl.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	fnl.frequency = freq
+	fnl.fractal_octaves = 3
+	var ntex := NoiseTexture2D.new()
+	ntex.width = 128
+	ntex.height = 128
+	ntex.seamless = true
+	ntex.as_normal_map = true
+	ntex.bump_strength = bump_str
+	ntex.noise = fnl
+	_mat_cache[cache_key] = ntex
+	return ntex
 
 
 func _get_mat(key: String, color: Color, roughness: float = 0.78, metallic: float = 0.0, emission: Color = Color.BLACK, emission_energy: float = 0.0) -> StandardMaterial3D:
@@ -308,6 +419,20 @@ func _get_mat(key: String, color: Color, roughness: float = 0.78, metallic: floa
 	m.albedo_color = color
 	m.roughness = roughness
 	m.metallic = metallic
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	# Subtle procedural PBR surface relief on carved stone & timber landmarks
+	if key in ["sandstone", "sandstone_dark", "temple_stone", "temple_trim", "perim_wall", "perim_cap", "pond_rim", "fb_rock", "fb_gate_stone"]:
+		m.normal_enabled = true
+		m.normal_texture = _get_detail_normal_tex(0.08, 3.6)
+		m.normal_scale = 0.55
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	elif key in ["fb_wood", "pav_wood", "fb_bark"]:
+		m.normal_enabled = true
+		m.normal_texture = _get_detail_normal_tex(0.14, 3.0)
+		m.normal_scale = 0.45
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3(0.8, 0.35, 0.8)
 	if emission_energy > 0.0:
 		m.emission_enabled = true
 		m.emission = emission
@@ -859,7 +984,13 @@ func _build_houses() -> void:
 		{"key": "house_tripo", "pos": Vector3(-28.0, 0.0, -104.0), "rot": 1.1, "h": 6.9},
 	]
 	for h in houses:
-		_spawn_glb(str(h["key"]), h["pos"], float(h["rot"]), float(h["h"]), 0.76, true)
+		var hp: Vector3 = h["pos"]
+		var hr := float(h["rot"])
+		var hh := float(h["h"])
+		var is_inner_house := absf(hp.x) <= 52.0 and absf(hp.z) <= 58.0
+		_spawn_glb(str(h["key"]), hp, hr, hh, 0.76, is_inner_house)
+		_contact_shadow_spots.append({"pos": hp, "sx": hh * 1.65, "sz": hh * 1.45, "rot": hr})
+		_house_footprints.append(Vector3(hp.x, hp.z, hh * 0.92))
 
 
 func _build_market_and_props() -> void:
@@ -925,7 +1056,7 @@ func _build_lanterns() -> void:
 		Vector3(-8.0, 0.0, -118.0), Vector3(8.0, 0.0, -118.0),
 	]
 	var post_mat := _get_mat("lantern_post", Color(0.26, 0.22, 0.19), 0.72, 0.25)
-	var glow_mat := _get_mat("warm_lamp", Color(1.0, 0.92, 0.68), 0.2, 0.0, Color(1.0, 0.78, 0.35), 2.2)
+	var glow_mat := _get_mat("warm_lamp", Color(1.0, 0.94, 0.72), 0.18, 0.0, Color(1.0, 0.78, 0.34), 2.5)
 	for p in spots:
 		var l := Node3D.new()
 		l.position = p
@@ -933,6 +1064,33 @@ func _build_lanterns() -> void:
 		_add_cyl(l, 0.11, 0.16, 3.5, Vector3(0, 1.75, 0), post_mat, 8)
 		_add_box(l, Vector3(0.46, 0.56, 0.46), Vector3(0, 3.68, 0), glow_mat)
 		_add_cyl(l, 0.08, 0.46, 0.32, Vector3(0, 4.1, 0), post_mat, 6)
+
+	# 1-draw-call warm additive golden halo billboards around all 26 lanterns
+	var halo_mm := MultiMesh.new()
+	halo_mm.transform_format = MultiMesh.TRANSFORM_3D
+	halo_mm.instance_count = spots.size()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.4, 2.4)
+	halo_mm.mesh = quad
+	for i in range(spots.size()):
+		var sp: Vector3 = spots[i]
+		halo_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(sp.x, 3.68, sp.z)))
+
+	var halo_mmi := MultiMeshInstance3D.new()
+	halo_mmi.name = "LanternHalos"
+	halo_mmi.multimesh = halo_mm
+	halo_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var halo_mat := StandardMaterial3D.new()
+	halo_mat.albedo_texture = _create_radial_glow_tex(Color(1.0, 0.80, 0.34), 0.55)
+	halo_mat.albedo_color = Color(1.0, 0.86, 0.44, 0.62)
+	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	halo_mmi.material_override = halo_mat
+	halo_mmi.visibility_range_end = 135.0
+	add_child(halo_mmi)
 
 
 func _build_village_trees() -> void:
@@ -992,12 +1150,428 @@ func _build_village_trees() -> void:
 	]
 	for i in range(trees.size()):
 		var t: Dictionary = trees[i]
-		_spawn_glb(str(t["k"]), t["p"], float(i) * 1.15, float(t["h"]), 0.16, false)
+		var tp: Vector3 = t["p"]
+		var th := float(t["h"])
+		_spawn_glb(str(t["k"]), tp, float(i) * 1.15, th, 0.16, false)
+		_contact_shadow_spots.append({"pos": tp, "sx": th * 0.78, "sz": th * 0.78, "rot": float(i)})
+
+
+# ------------------------------------------------------------------------------
+# UNREAL-LEVEL GROUNDED CONTACT SHADOWS, SWAYING MULTIMESH GRASS & PARTICLES
+# ------------------------------------------------------------------------------
+
+func _create_radial_glow_tex(col: Color, peak_alpha: float) -> ImageTexture:
+	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+	for y in range(64):
+		for x in range(64):
+			var dx := (float(x) - 31.5) / 31.5
+			var dy := (float(y) - 31.5) / 31.5
+			var d := sqrt(dx * dx + dy * dy)
+			var a := clampf(1.0 - smoothstep(0.05, 1.0, d), 0.0, 1.0)
+			a = a * a * peak_alpha
+			img.set_pixel(x, y, Color(col.r, col.g, col.b, a))
+	return ImageTexture.create_from_image(img)
+
+
+func _build_contact_shadows() -> void:
+	# Add subtle contact shadows under Village Gates too
+	_contact_shadow_spots.append({"pos": Vector3(0.0, 0.0, 58.0), "sx": 12.5, "sz": 4.4, "rot": 0.0})
+	_contact_shadow_spots.append({"pos": Vector3(0.0, 0.0, -124.0), "sx": 13.0, "sz": 4.6, "rot": 0.0})
+	if _contact_shadow_spots.is_empty():
+		return
+
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.instance_count = _contact_shadow_spots.size()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1.0, 1.0)
+	mm.mesh = pm
+
+	for i in range(_contact_shadow_spots.size()):
+		var s: Dictionary = _contact_shadow_spots[i]
+		var sp: Vector3 = s["pos"]
+		var b := Basis(Vector3.UP, float(s["rot"])).scaled(Vector3(float(s["sx"]), 1.0, float(s["sz"])))
+		mm.set_instance_transform(i, Transform3D(b, Vector3(sp.x, 0.035, sp.z)))
+
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "GroundedContactShadows"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _create_radial_glow_tex(Color(0.06, 0.10, 0.05), 0.56)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mmi.material_override = mat
+	add_child(mmi)
+
+
+func _is_clear_lawn_spot(x: float, z: float) -> bool:
+	# Keep main cobblestone avenues, plazas, water ponds, temple, and house footprints clear
+	if absf(x) < 6.4 and z > -126.0 and z < 96.0:
+		return false
+	if absf(z) < 6.4 and absf(x) < 98.0:
+		return false
+	if Vector2(x, z).length() < 15.8:
+		return false
+	if Vector2(x, z - 78.0).length() < 13.5:
+		return false
+	if Vector2(x + 25.0, z + 12.0).length() < 10.2:
+		return false
+	if Vector2(x - 22.0, z + 22.0).length() < 9.8:
+		return false
+	if Vector2(x - 28.0, z - 8.0).length() < 11.2:
+		return false
+	if Vector2(x, z + 46.0).length() < 15.0:
+		return false
+	if Vector2(x + 16.0, z + 44.0).length() < 8.5:
+		return false
+	if Vector2(x - 28.0, z + 82.0).length() < 16.0:
+		return false
+	if Vector2(x + 86.0, z).length() < 7.8:
+		return false
+	if absf(x) < 50.0 and absf(z) < 50.0:
+		if absf(absf(x) - 46.0) < 4.0 or absf(absf(z) - 45.0) < 4.0:
+			return false
+	for fp in _house_footprints:
+		if Vector2(x - fp.x, z - fp.y).length() < fp.z:
+			return false
+	return true
+
+
+func _create_crossed_tuft_mesh(width: float, height: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := width * 0.5
+	var angles := [0.0, PI / 3.0, 2.0 * PI / 3.0]
+	for a in angles:
+		var ca := cos(a)
+		var sa := sin(a)
+		var p0 := Vector3(-hw * ca, 0.0, -hw * sa)
+		var p1 := Vector3(hw * ca, 0.0, hw * sa)
+		var p2 := Vector3(hw * 0.55 * ca, height, hw * 0.55 * sa)
+		var p3 := Vector3(-hw * 0.55 * ca, height, -hw * 0.55 * sa)
+		var n := Vector3(0.0, 1.0, 0.0)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p0)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p1)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p2)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p0)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p2)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(p3)
+	return st.commit()
+
+
+func _build_multimesh_grass_and_flowers() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42019
+
+	# 1,400 GPU-swaying meadow grass tufts in ONE single draw call
+	var grass_positions: Array[Vector3] = []
+	var tries := 0
+	while grass_positions.size() < 1400 and tries < 6000:
+		tries += 1
+		var gx := rng.randf_range(-118.0, 118.0)
+		var gz := rng.randf_range(-118.0, 118.0)
+		if _is_clear_lawn_spot(gx, gz):
+			grass_positions.append(Vector3(gx, 0.0, gz))
+
+	var gmm := MultiMesh.new()
+	gmm.transform_format = MultiMesh.TRANSFORM_3D
+	gmm.use_colors = true
+	gmm.use_custom_data = true
+	gmm.instance_count = grass_positions.size()
+	gmm.mesh = _create_crossed_tuft_mesh(0.56, 0.52)
+
+	for i in range(grass_positions.size()):
+		var p := grass_positions[i]
+		var sc := rng.randf_range(0.75, 1.38)
+		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.25), sc))
+		gmm.set_instance_transform(i, Transform3D(b, p))
+		var tint := rng.randf_range(0.86, 1.14)
+		gmm.set_instance_color(i, Color(tint * 0.96, tint * 1.04, tint * 0.88, 1.0))
+		gmm.set_instance_custom_data(i, Color(rng.randf() * TAU, rng.randf_range(0.8, 1.3), 0.0, 0.0))
+
+	var grass_shader := Shader.new()
+	grass_shader.code = """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+varying float v_height;
+varying vec3 v_tint;
+
+void vertex() {
+	v_height = UV.y;
+	v_tint = COLOR.rgb;
+	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float gust = sin(TIME * 2.1 * INSTANCE_CUSTOM.g + wpos.x * 0.22 + wpos.z * 0.16 + INSTANCE_CUSTOM.r);
+	float sway = gust * 0.14 * UV.y * UV.y;
+	VERTEX.x += sway;
+	VERTEX.z += sway * 0.55;
+}
+
+void fragment() {
+	vec3 root_col = vec3(0.13, 0.34, 0.11);
+	vec3 mid_col  = vec3(0.28, 0.56, 0.18);
+	vec3 tip_col  = vec3(0.54, 0.75, 0.27);
+	vec3 col = mix(root_col, mid_col, smoothstep(0.0, 0.55, v_height));
+	col = mix(col, tip_col, smoothstep(0.45, 1.0, v_height));
+	// Tapered soft blade alpha silhouette
+	float edge = abs(UV.x - 0.5) * 2.0;
+	float blade = 1.0 - smoothstep(0.15, 0.95 - v_height * 0.55, edge);
+	if (blade < 0.25) discard;
+	ALBEDO = col * v_tint;
+	ROUGHNESS = 0.84;
+	METALLIC = 0.0;
+	BACKLIGHT = vec3(0.26, 0.36, 0.12);
+}
+"""
+	var gmat := ShaderMaterial.new()
+	gmat.shader = grass_shader
+
+	_grass_mmi = MultiMeshInstance3D.new()
+	_grass_mmi.name = "MeadowGrassField"
+	_grass_mmi.multimesh = gmm
+	_grass_mmi.material_override = gmat
+	_grass_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_grass_mmi.visibility_range_end = 74.0
+	_grass_mmi.custom_aabb = AABB(Vector3(-130.0, -1.0, -130.0), Vector3(260.0, 4.0, 260.0))
+	add_child(_grass_mmi)
+
+	# 300 colorful meadow wildflowers in ONE single draw call
+	var flower_positions: Array[Vector3] = []
+	tries = 0
+	while flower_positions.size() < 300 and tries < 2200:
+		tries += 1
+		var fx := rng.randf_range(-112.0, 112.0)
+		var fz := rng.randf_range(-112.0, 112.0)
+		if _is_clear_lawn_spot(fx, fz):
+			flower_positions.append(Vector3(fx, 0.0, fz))
+
+	var fmm := MultiMesh.new()
+	fmm.transform_format = MultiMesh.TRANSFORM_3D
+	fmm.use_colors = true
+	fmm.use_custom_data = true
+	fmm.instance_count = flower_positions.size()
+	fmm.mesh = _create_crossed_tuft_mesh(0.32, 0.34)
+	var palette := [
+		Color(0.99, 0.78, 0.18), # Marigold Gold
+		Color(0.98, 0.56, 0.76), # Sakura Pink
+		Color(0.98, 0.97, 0.90), # White Jasmine
+		Color(0.55, 0.78, 0.99), # Sky Bluebell
+	]
+	for i in range(flower_positions.size()):
+		var fp := flower_positions[i]
+		var sc := rng.randf_range(0.85, 1.35)
+		fmm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), fp))
+		fmm.set_instance_color(i, palette[i % palette.size()])
+		fmm.set_instance_custom_data(i, Color(rng.randf() * TAU, rng.randf_range(0.9, 1.4), 0.0, 0.0))
+
+	var flower_shader := Shader.new()
+	flower_shader.code = """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley;
+
+varying float v_h;
+varying vec3 v_col;
+
+void vertex() {
+	v_h = UV.y;
+	v_col = COLOR.rgb;
+	float sway = sin(TIME * 2.3 * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.r) * 0.10 * UV.y;
+	VERTEX.x += sway;
+}
+
+void fragment() {
+	float d = length((UV - vec2(0.5, 0.72)) * vec2(1.4, 2.0));
+	bool is_petal = d < 0.52;
+	bool is_stem = UV.y < 0.62 && abs(UV.x - 0.5) < 0.09;
+	if (!is_petal && !is_stem) discard;
+	ALBEDO = is_petal ? v_col : vec3(0.22, 0.48, 0.16);
+	ROUGHNESS = 0.72;
+}
+"""
+	var fmat := ShaderMaterial.new()
+	fmat.shader = flower_shader
+
+	_flower_mmi = MultiMeshInstance3D.new()
+	_flower_mmi.name = "MeadowWildflowers"
+	_flower_mmi.multimesh = fmm
+	_flower_mmi.material_override = fmat
+	_flower_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_flower_mmi.visibility_range_end = 66.0
+	_flower_mmi.custom_aabb = AABB(Vector3(-130.0, -1.0, -130.0), Vector3(260.0, 4.0, 260.0))
+	add_child(_flower_mmi)
+
+
+func _build_atmospheric_particles() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 88901
+
+	# 1. 95 GPU-animated gently falling Sakura Blossoms around West Grove & Central Courtyard
+	var pmm := MultiMesh.new()
+	pmm.transform_format = MultiMesh.TRANSFORM_3D
+	pmm.use_custom_data = true
+	pmm.instance_count = 95
+	var pquad := QuadMesh.new()
+	pquad.size = Vector2(0.16, 0.11)
+	pmm.mesh = pquad
+
+	var grove_centers := [
+		Vector3(-86.0, 0.0, 0.0),
+		Vector3(-16.0, 0.0, -16.0),
+		Vector3(16.0, 0.0, -14.0),
+		Vector3(0.0, 0.0, 68.0),
+		Vector3(28.0, 0.0, -78.0),
+	]
+	for i in range(95):
+		var c: Vector3 = grove_centers[i % grove_centers.size()]
+		var px := c.x + rng.randf_range(-16.0, 16.0)
+		var pz := c.z + rng.randf_range(-16.0, 16.0)
+		pmm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(px, 0.0, pz)))
+		pmm.set_instance_custom_data(i, Color(rng.randf() * 10.0, rng.randf_range(0.65, 1.25), rng.randf() * TAU, rng.randf_range(1.0, 2.2)))
+
+	var petal_shader := Shader.new()
+	petal_shader.code = """
+shader_type spatial;
+render_mode cull_disabled, unshaded;
+
+void vertex() {
+	float t = TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.r;
+	float fall = 1.0 - fract(t * 0.09);
+	float y = 0.25 + fall * 8.8;
+	float swirl_x = sin(t * 1.4 + INSTANCE_CUSTOM.b) * INSTANCE_CUSTOM.a;
+	float swirl_z = cos(t * 1.1 + INSTANCE_CUSTOM.b) * INSTANCE_CUSTOM.a;
+	float spin = t * 2.8;
+	vec3 v = VERTEX;
+	float c = cos(spin);
+	float s = sin(spin);
+	v = vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+	VERTEX = v + vec3(swirl_x, y, swirl_z);
+}
+
+void fragment() {
+	float d = length((UV - vec2(0.5)) * vec2(1.1, 1.5));
+	if (d > 0.5) discard;
+	ALBEDO = mix(vec3(0.99, 0.68, 0.80), vec3(1.0, 0.88, 0.93), UV.y);
+}
+"""
+	var pmat := ShaderMaterial.new()
+	pmat.shader = petal_shader
+	_petals_mmi = MultiMeshInstance3D.new()
+	_petals_mmi.name = "SakuraPetals"
+	_petals_mmi.multimesh = pmm
+	_petals_mmi.material_override = pmat
+	_petals_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_petals_mmi.visibility_range_end = 90.0
+	_petals_mmi.custom_aabb = AABB(Vector3(-130.0, -2.0, -130.0), Vector3(260.0, 18.0, 260.0))
+	add_child(_petals_mmi)
+
+	# 2. 65 Floating Golden Sun-Motes around Mandapa Square, Temple, Ashram & Scroll
+	var mmm := MultiMesh.new()
+	mmm.transform_format = MultiMesh.TRANSFORM_3D
+	mmm.use_custom_data = true
+	mmm.instance_count = 65
+	var mquad := QuadMesh.new()
+	mquad.size = Vector2(0.18, 0.18)
+	mmm.mesh = mquad
+
+	var mote_centers := [
+		Vector3(0.0, 0.0, 0.0),
+		Vector3(-25.0, 0.0, -12.0),
+		Vector3(21.0, 0.0, -20.0),
+		Vector3(0.0, 0.0, -44.0),
+	]
+	for i in range(65):
+		var mc: Vector3 = mote_centers[i % mote_centers.size()]
+		var mx := mc.x + rng.randf_range(-11.0, 11.0)
+		var mz := mc.z + rng.randf_range(-11.0, 11.0)
+		mmm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(mx, 0.0, mz)))
+		mmm.set_instance_custom_data(i, Color(rng.randf() * 10.0, rng.randf_range(0.5, 1.1), rng.randf() * TAU, rng.randf_range(0.6, 1.6)))
+
+	var mote_shader := Shader.new()
+	mote_shader.code = """
+shader_type spatial;
+render_mode blend_add, depth_draw_never, cull_disabled, unshaded;
+
+varying float v_pulse;
+
+void vertex() {
+	float t = TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.r;
+	float rise = fract(t * 0.08);
+	float y = 0.6 + rise * 5.2;
+	float dx = sin(t * 0.9 + INSTANCE_CUSTOM.b) * INSTANCE_CUSTOM.a;
+	float dz = cos(t * 0.8 + INSTANCE_CUSTOM.b) * INSTANCE_CUSTOM.a;
+	v_pulse = sin(rise * 3.14159) * (0.55 + 0.45 * sin(TIME * 3.5 + INSTANCE_CUSTOM.b));
+	// Camera-facing billboard offset
+	vec3 cam_right = vec3(INV_VIEW_MATRIX[0][0], INV_VIEW_MATRIX[0][1], INV_VIEW_MATRIX[0][2]);
+	vec3 cam_up    = vec3(INV_VIEW_MATRIX[1][0], INV_VIEW_MATRIX[1][1], INV_VIEW_MATRIX[1][2]);
+	vec3 center = vec3(dx, y, dz);
+	VERTEX = center + cam_right * VERTEX.x + cam_up * VERTEX.y;
+}
+
+void fragment() {
+	float d = length(UV - vec2(0.5)) * 2.0;
+	float glow = pow(clamp(1.0 - d, 0.0, 1.0), 2.2);
+	ALBEDO = vec3(1.0, 0.86, 0.42) * 1.4;
+	ALPHA = glow * v_pulse * 0.85;
+}
+"""
+	var mmat := ShaderMaterial.new()
+	mmat.shader = mote_shader
+	_motes_mmi = MultiMeshInstance3D.new()
+	_motes_mmi.name = "GoldenSunMotes"
+	_motes_mmi.multimesh = mmm
+	_motes_mmi.material_override = mmat
+	_motes_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_motes_mmi.visibility_range_end = 85.0
+	_motes_mmi.custom_aabb = AABB(Vector3(-130.0, -2.0, -130.0), Vector3(260.0, 14.0, 260.0))
+	add_child(_motes_mmi)
+
+
+func _build_hero_accent_lights() -> void:
+	# Just 3 strategic warm hero OmniLights (no shadow casting) for Unreal-like landmark warmth at 60 FPS
+	var configs := [
+		{"pos": Vector3(0.0, 3.0, 0.0), "col": Color(1.0, 0.68, 0.86), "energy": 1.6, "range": 14.0},
+		{"pos": Vector3(0.0, 4.2, -41.5), "col": Color(1.0, 0.78, 0.36), "energy": 1.8, "range": 15.0},
+		{"pos": Vector3(21.0, 2.6, -20.0), "col": Color(1.0, 0.84, 0.38), "energy": 1.4, "range": 10.0},
+	]
+	for cfg in configs:
+		var ol := OmniLight3D.new()
+		ol.position = cfg["pos"]
+		ol.light_color = cfg["col"]
+		ol.light_energy = float(cfg["energy"])
+		ol.omni_range = float(cfg["range"])
+		ol.shadow_enabled = false
+		add_child(ol)
+		_hero_lights.append(ol)
 
 
 # ------------------------------------------------------------------------------
 # LIVING NPCS, ANIMATED COW + HAND CART, QUEST BEACON & BIRDS
 # ------------------------------------------------------------------------------
+
+func _pose_knight_idle_stance(node: Node) -> void:
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is Skeleton3D:
+			var skel := cur as Skeleton3D
+			for i in range(skel.get_bone_count()):
+				var bname := skel.get_bone_name(i).to_lower().replace("mixamorig:", "").replace("mixamorig", "").replace("_", "").replace(".", "")
+				var rest_q := skel.get_bone_rest(i).basis.get_rotation_quaternion()
+				if bname == "leftarm" or bname == "upperarml":
+					skel.set_bone_pose_rotation(i, rest_q * Quaternion.from_euler(Vector3(0.08, 0.08, -1.24)))
+				elif bname == "rightarm" or bname == "upperarmr":
+					skel.set_bone_pose_rotation(i, rest_q * Quaternion.from_euler(Vector3(0.08, -0.08, 1.24)))
+				elif bname == "leftforearm" or bname == "lowerarml":
+					skel.set_bone_pose_rotation(i, rest_q * Quaternion.from_euler(Vector3(0.0, -0.38, 0.0)))
+				elif bname == "rightforearm" or bname == "lowerarmr":
+					skel.set_bone_pose_rotation(i, rest_q * Quaternion.from_euler(Vector3(0.0, 0.38, 0.0)))
+			return
+		for ch in cur.get_children():
+			stack.append(ch)
+
 
 func _build_npcs() -> void:
 	for idx in range(GameState.NPCS.size()):
@@ -1015,7 +1589,8 @@ func _build_npcs() -> void:
 		if npc_id == "maharaj_rudrasen" or npc_id == "village_guard":
 			var packed := _load_glb_scene("npc_knight")
 			if packed != null:
-				_spawn_glb("npc_knight", Vector3.ZERO, 0.0, 2.05, 0.0, true, holder)
+				var knight_host := _spawn_glb("npc_knight", Vector3.ZERO, 0.0, 2.05, 0.0, true, holder)
+				_pose_knight_idle_stance(knight_host)
 			else:
 				_build_stylized_npc(holder, npc["robe"], npc["accent"], npc["skin"], bool(npc["has_beard"]), bool(npc["has_staff"]))
 		else:
@@ -1142,6 +1717,8 @@ func _build_soaring_birds() -> void:
 		add_child(bird)
 		birds.append({
 			"node": bird,
+			"lw": left_w,
+			"rw": right_w,
 			"cx": float((i - 2) * 18),
 			"cz": float((i % 3 - 1) * 24),
 			"radius": 28.0 + float(i) * 7.0,

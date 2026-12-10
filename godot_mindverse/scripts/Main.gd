@@ -126,9 +126,9 @@ func _build_splash_ui() -> void:
 	vbox.add_child(preset_row)
 
 	var presets := [
-		{"key": "low", "label": "Low\n60 FPS Saver"},
-		{"key": "medium", "label": "Balanced\nCrisp & Smooth"},
-		{"key": "high", "label": "Ultra\nHD Shadows"},
+		{"key": "low", "label": "Low\n60 FPS Battery"},
+		{"key": "medium", "label": "Balanced HD\n60 FPS + Grass"},
+		{"key": "high", "label": "Ultra Cinema\nFull HD + MSAA"},
 	]
 	for p in presets:
 		var btn := Button.new()
